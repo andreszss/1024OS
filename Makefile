@@ -1,6 +1,9 @@
 ISO_DIR = iso
 KERNEL = 1024
 ISO = 1024OS.iso
+QEMU = qemu-system-x86_64
+QEMU_MEMORY = 16M
+QEMU_SERIAL = stdio
 
 ifeq ($(OS),Windows_NT)
 define LINK_KERNEL
@@ -16,6 +19,12 @@ endif
 
 all: $(ISO)
 	@echo "-> iso generada correctamente"
+
+run: $(ISO)
+	$(QEMU) -m $(QEMU_MEMORY) -cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none
+
+debug: $(ISO)
+	$(QEMU) -m $(QEMU_MEMORY) -cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
 
 src/boot.o: src/boot.asm
 	nasm -f elf32 src/boot.asm -o src/boot.o
@@ -35,3 +44,5 @@ $(ISO): $(KERNEL)
 
 clean:
 	rm -f src/*.o temp.elf $(ISO) $(ISO_DIR)/$(KERNEL)
+
+.PHONY: all run debug clean

@@ -99,6 +99,19 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
  $ make
  ```
 
+# Probar con QEMU
+Instala QEMU en Gentoo con `doas emerge -av qemu`. Después puedes compilar y ejecutar sin reiniciar el equipo:
+
+```shell
+$ make run
+```
+
+Para iniciar QEMU detenido y escuchar conexiones de GDB:
+
+```shell
+$ make debug
+```
+
 ---
 
 # Compilar (manualmente)
