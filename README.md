@@ -99,6 +99,11 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
  $ make
  ```
 
+## Compilaciones de desarrollo en GitHub Actions
+Cada `push` y pull request compila la ISO en GitHub Actions y la guarda como artefacto descargable durante 30 días. Es una compilación de desarrollo para probar cambios; puede tener errores y no es una versión estable ni una release.
+
+Para descargarla, abre la ejecución en la pestaña **Actions** del repositorio y descarga **1024OS-development-ISO** en la sección de artefactos.
+
 # Probar con QEMU
 Instala QEMU en Gentoo con `doas emerge -av qemu`. Después puedes compilar y ejecutar sin reiniciar el equipo:
 
