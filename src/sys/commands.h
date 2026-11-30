@@ -2,6 +2,7 @@
 #define COMMANDS_H
 
 #include <sys/hardware.h>
+#include <sys/heap.h>
 
 int last_exit_status = 0;
 
@@ -83,6 +84,8 @@ int parse_and_execute_single(char *cmd_buf) {
         print("help variables: muestra las variables de entorno.\n", 0x0F);
         print("clear: limpiar la pantalla.\n", 0x0F);
         print("beep: suena un pitido.\n", 0x0F);
+        print("memtest: prueba asignacion y liberacion de una pagina.\n", 0x0F);
+        print("heaptest: prueba kmalloc y kfree.\n", 0x0F);
         print("fetch: muestra la info del sistema.\n", 0x0F);
         print("uname: muestra el nombre y version del sistema (-a -s -r -v -m).\n", 0x0F);
         print("poweroff: apaga el equipo.\n", 0x0F);
@@ -99,6 +102,50 @@ int parse_and_execute_single(char *cmd_buf) {
     else if (strcmp(cmd_buf, "beep") == 0) {
         print("BEEP!\n", 0x0A);
         beep(100);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "memtest") == 0) {
+        unsigned int free_before = get_free_frame_count();
+        unsigned int frame = allocate_physical_frame();
+        if (!frame) {
+            print("memtest: no se pudo asignar una pagina fisica.\n", 0x0C);
+            return 1;
+        }
+
+        if (!free_physical_frame(frame) || get_free_frame_count() != free_before) {
+            print("memtest: fallo al liberar la pagina fisica.\n", 0x0C);
+            return 1;
+        }
+
+        print("memtest: asignacion y liberacion de pagina OK.\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "heaptest") == 0) {
+        unsigned int free_before = get_free_frame_count();
+        unsigned char *first = (unsigned char *)kmalloc(24);
+        unsigned char *second = (unsigned char *)kmalloc(48);
+        if (!first || !second) {
+            if (first) kfree(first);
+            if (second) kfree(second);
+            print("heaptest: no se pudo asignar memoria.\n", 0x0C);
+            return 1;
+        }
+
+        first[0] = 0xA5;
+        first[23] = 0x5A;
+        second[0] = 0x3C;
+        second[47] = 0xC3;
+        int data_valid = first[0] == 0xA5 && first[23] == 0x5A &&
+                         second[0] == 0x3C && second[47] == 0xC3;
+        int first_freed = kfree(first);
+        int second_freed = kfree(second);
+        if (!data_valid || !first_freed || !second_freed ||
+            get_free_frame_count() != free_before) {
+            print("heaptest: fallo de asignacion, datos o liberacion.\n", 0x0C);
+            return 1;
+        }
+
+        print("heaptest: kmalloc/kfree y coalescencia OK.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "reboot") == 0) {
@@ -123,8 +170,11 @@ int parse_and_execute_single(char *cmd_buf) {
         char uptime[20];
         get_uptime_string(uptime);
 
-        char ram_total_str[10];
-        if (has_usable_memory_info()) itoa(get_usable_ram_mb(), ram_total_str);
+        char ram_used_str[10], ram_total_str[10];
+        if (has_usable_memory_info()) {
+            itoa(get_used_ram_mb(), ram_used_str);
+            itoa(get_usable_ram_mb(), ram_total_str);
+        }
 
         print(" _    ___   ____   _  _   \n", 0x0B);
         print("/ |  / _ \\ |___ \\ | || |  \n", 0x0B);
@@ -137,9 +187,10 @@ int parse_and_execute_single(char *cmd_buf) {
         print("Uptime:        ", 0x0F); print(uptime, 0x0F); print("\n", 0x0F);
         print("CPU:           ", 0x0F); print(cpu_name, 0x0F); print("\n", 0x0F);
         print("iGPU/GPU:      Generic VGA Compatible Adapter\n", 0x0F);
-        print("RAM disponible:", 0x0F);
+        print("RAM:           ", 0x0F);
         if (has_usable_memory_info()) {
-            print(" ", 0x0F); print(ram_total_str, 0x0F); print(" MiB\n", 0x0F);
+            print(ram_used_str, 0x0F); print(" MiB / ", 0x0F);
+            print(ram_total_str, 0x0F); print(" MiB\n", 0x0F);
         } else {
             print(" desconocida (sin mapa Multiboot)\n", 0x0C);
         }
