@@ -4,6 +4,7 @@
 #include <sys/hardware.h>
 #include <sys/heap.h>
 #include <sys/interrupts.h>
+#include <sys/line_editor.h>
 
 int last_exit_status = 0;
 
@@ -88,6 +89,7 @@ int parse_and_execute_single(char *cmd_buf) {
         print("memtest: prueba asignacion y liberacion de una pagina.\n", 0x0F);
         print("heaptest: prueba kmalloc y kfree.\n", 0x0F);
         print("irqtest: prueba el temporizador PIT.\n", 0x0F);
+        print("faulttest: provoca una excepcion fatal de prueba.\n", 0x0F);
         print("fetch: muestra la info del sistema.\n", 0x0F);
         print("uname: muestra el nombre y version del sistema (-a -s -r -v -m).\n", 0x0F);
         print("poweroff: apaga el equipo.\n", 0x0F);
@@ -95,6 +97,7 @@ int parse_and_execute_single(char *cmd_buf) {
         print("credits: muestra los creditos.\n", 0x0F);
         print("whoami: muestra quien eres.\n", 0x0F);
         print("echo: muestra lo que escribes.\n", 0x0F);
+        print("Flecha arriba/abajo: historial de comandos.\n", 0x0F);
         return 0;
     } 
     else if (strcmp(cmd_buf, "clear") == 0) {
@@ -126,9 +129,11 @@ int parse_and_execute_single(char *cmd_buf) {
         unsigned int free_before = get_free_frame_count();
         unsigned char *first = (unsigned char *)kmalloc(24);
         unsigned char *second = (unsigned char *)kmalloc(48);
-        if (!first || !second) {
+        unsigned char *large = (unsigned char *)kmalloc(8192);
+        if (!first || !second || !large) {
             if (first) kfree(first);
             if (second) kfree(second);
+            if (large) kfree(large);
             print("heaptest: no se pudo asignar memoria.\n", 0x0C);
             return 1;
         }
@@ -137,17 +142,21 @@ int parse_and_execute_single(char *cmd_buf) {
         first[23] = 0x5A;
         second[0] = 0x3C;
         second[47] = 0xC3;
+        large[0] = 0x69;
+        large[8191] = 0x96;
         int data_valid = first[0] == 0xA5 && first[23] == 0x5A &&
-                         second[0] == 0x3C && second[47] == 0xC3;
+                         second[0] == 0x3C && second[47] == 0xC3 &&
+                         large[0] == 0x69 && large[8191] == 0x96;
         int first_freed = kfree(first);
         int second_freed = kfree(second);
-        if (!data_valid || !first_freed || !second_freed ||
+        int large_freed = kfree(large);
+        if (!data_valid || !first_freed || !second_freed || !large_freed ||
             get_free_frame_count() != free_before) {
-            print("heaptest: fallo de asignacion, datos o liberacion.\n", 0x0C);
+            print("heaptest: fallo de asignacion, datos o liberacion multi-pagina.\n", 0x0C);
             return 1;
         }
 
-        print("heaptest: kmalloc/kfree y coalescencia OK.\n", 0x0A);
+        print("heaptest: bloques pequenos y asignacion multi-pagina OK.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "irqtest") == 0) {
@@ -164,6 +173,19 @@ int parse_and_execute_single(char *cmd_buf) {
         print(tick_count, 0x0A);
         print(" ticks en 100 ms).\n", 0x0A);
         return 0;
+    }
+    else if (strcmp(cmd_buf, "faulttest") == 0) {
+        print("faulttest: provocando division por cero; el kernel se detendra.\n", 0x0C);
+        asm volatile (
+            "xorl %%edx, %%edx\n\t"
+            "movl $1, %%eax\n\t"
+            "xorl %%ecx, %%ecx\n\t"
+            "divl %%ecx"
+            :
+            :
+            : "eax", "ecx", "edx"
+        );
+        return 1;
     }
     else if (strcmp(cmd_buf, "reboot") == 0) {
         outb(0x64, 0xFE);
@@ -249,6 +271,7 @@ int parse_and_execute_single(char *cmd_buf) {
 
 void execute_command() {
     command_buffer[buffer_idx] = '\0';
+    command_history_record(command_buffer);
     print("\n", 0x07);
 
     if (buffer_idx > 0) {
@@ -295,6 +318,7 @@ void execute_command() {
         print("-> ", 0x07);
     }
     buffer_idx = 0;
+    command_buffer[0] = '\0';
 }
 
 #endif

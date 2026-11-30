@@ -6,13 +6,67 @@
 #include <sys/hardware.h>
 #include <sys/keyboard.h>
 #include <sys/interrupts.h>
+#include <sys/line_editor.h>
 #include <sys/commands.h>
 
 void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) asm("kernel_main");
 
+static int keyboard_extended_scancode;
+
+static void process_scancode(unsigned char scancode) {
+    if (scancode == 0xE0) {
+        keyboard_extended_scancode = 1;
+        return;
+    }
+
+    if (keyboard_extended_scancode) {
+        keyboard_extended_scancode = 0;
+        if (scancode & 0x80) return;
+        if (scancode == 0x48) command_history_previous();
+        else if (scancode == 0x50) command_history_next();
+        return;
+    }
+
+    if (scancode == 0x2A || scancode == 0x36) {
+        shift_pressed = 1;
+    } else if (scancode == 0xAA || scancode == 0xB6) {
+        shift_pressed = 0;
+    } else if (!(scancode & 0x80)) {
+        if (scancode == 0x1C) {
+            execute_command();
+        } else if (scancode == 0x0E) {
+            if (buffer_idx > 0) {
+                command_history_cancel_navigation();
+                buffer_idx--;
+                if (term_x == 0) {
+                    if (term_y > 0) {
+                        term_y--;
+                        term_x = 79;
+                    }
+                } else {
+                    term_x--;
+                }
+                unsigned int cell = (unsigned int)(term_y * 80 + term_x) * 2;
+                video_memory[cell] = ' ';
+                video_memory[cell + 1] = 0x07;
+                update_cursor();
+            }
+        } else {
+            char character = get_ascii(scancode, shift_pressed);
+            if (character && buffer_idx < sizeof(command_buffer) - 1) {
+                command_history_cancel_navigation();
+                command_buffer[buffer_idx++] = character;
+                command_buffer[buffer_idx] = '\0';
+                put_char(character, 0x0F);
+            }
+        }
+    }
+}
+
 void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     memory_init(multiboot_magic, multiboot_info);
     init_env_variables();
+    serial_initialize();
     uptime_init();
     beep(200);
     clear_screen();
@@ -40,33 +94,7 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
 
     while(1) {
         unsigned char sc;
-        while (keyboard_queue_pop(&sc)) {
-            if (sc == 0x2A || sc == 0x36) {
-                shift_pressed = 1;
-            } 
-            else if (sc == 0xAA || sc == 0xB6) {
-                shift_pressed = 0;
-            } 
-            else if (!(sc & 0x80)) {
-                if (sc == 0x1C) { 
-                    execute_command();
-                } else if (sc == 0x0E) { 
-                    if (buffer_idx > 0) {
-                        buffer_idx--; 
-                        term_x--;
-                        video_memory[(term_y * 80 + term_x) * 2] = ' ';
-                        update_cursor();
-                    }
-                } else {
-                    char c = get_ascii(sc, shift_pressed);
-                    if (c && buffer_idx < 78) {
-                        command_buffer[buffer_idx++] = c;
-                        char s[2] = {c, 0};
-                        print(s, 0x0F);
-                    }
-                }
-            }
-        }
+        while (keyboard_queue_pop(&sc)) process_scancode(sc);
 
         asm volatile ("cli" ::: "memory");
         if (keyboard_queue_has_data()) {

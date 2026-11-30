@@ -37,10 +37,9 @@ static unsigned long long usable_memory_bytes;
 static int usable_memory_available;
 static unsigned char frame_states[FRAME_STATE_BYTES];
 static unsigned int free_frame_count;
-static unsigned int frame_search_hint;
 static int frame_allocator_ready;
 
-extern unsigned char kernel_end;
+extern unsigned char kernel_end asm("kernel_end");
 
 static unsigned char get_frame_state(unsigned int frame) {
     unsigned int shift = (frame & 3u) * 2u;
@@ -54,14 +53,19 @@ static void set_frame_state(unsigned int frame, unsigned char state) {
         (unsigned char)((frame_states[frame >> 2] & (unsigned char)~mask) | (state << shift));
 }
 
-static unsigned int claim_free_frame(unsigned int frame) {
-    set_frame_state(frame, FRAME_ALLOCATED);
-    free_frame_count--;
+static unsigned int claim_frame_range(unsigned int first_frame, unsigned int frame_count) {
+    for (unsigned int frame = first_frame; frame < first_frame + frame_count; frame++) {
+        set_frame_state(frame, FRAME_ALLOCATED);
+        free_frame_count--;
 
-    unsigned int address = frame * PAGE_SIZE;
-    volatile unsigned char *page = (volatile unsigned char *)address;
-    for (unsigned int i = 0; i < PAGE_SIZE; i++) page[i] = 0;
-    return address;
+        volatile unsigned char *page = (volatile unsigned char *)(frame * PAGE_SIZE);
+        for (unsigned int i = 0; i < PAGE_SIZE; i++) page[i] = 0;
+    }
+    return first_frame * PAGE_SIZE;
+}
+
+static unsigned int claim_free_frame(unsigned int frame) {
+    return claim_frame_range(frame, 1);
 }
 
 static int validate_memory_map(const MultibootInfo *info) {
@@ -91,7 +95,6 @@ void memory_init(unsigned int magic, unsigned int info_address) {
     usable_memory_bytes = 0;
     usable_memory_available = 0;
     free_frame_count = 0;
-    frame_search_hint = 0;
     frame_allocator_ready = 0;
     for (unsigned int i = 0; i < FRAME_STATE_BYTES; i++) {
         frame_states[i] = 0;
@@ -170,17 +173,8 @@ unsigned int get_used_ram_mb(void) {
 unsigned int allocate_physical_frame(void) {
     if (!frame_allocator_ready || !free_frame_count) return 0;
 
-    for (unsigned int frame = frame_search_hint; frame < FRAME_COUNT; frame++) {
+    for (unsigned int frame = 0; frame < FRAME_COUNT; frame++) {
         if (get_frame_state(frame) == FRAME_FREE) {
-            frame_search_hint = frame + 1;
-            if (frame_search_hint == FRAME_COUNT) frame_search_hint = 0;
-            return claim_free_frame(frame);
-        }
-    }
-
-    for (unsigned int frame = 0; frame < frame_search_hint; frame++) {
-        if (get_frame_state(frame) == FRAME_FREE) {
-            frame_search_hint = frame + 1;
             return claim_free_frame(frame);
         }
     }
@@ -188,16 +182,42 @@ unsigned int allocate_physical_frame(void) {
     return 0;
 }
 
-int free_physical_frame(unsigned int address) {
-    if (!frame_allocator_ready || !address || address % PAGE_SIZE) return 0;
+unsigned int allocate_contiguous_frames(unsigned int count) {
+    if (!frame_allocator_ready || !count || count > free_frame_count || count > FRAME_COUNT) return 0;
 
-    unsigned int frame = address / PAGE_SIZE;
-    if (frame >= FRAME_COUNT || get_frame_state(frame) != FRAME_ALLOCATED) return 0;
+    unsigned int run_start = 0;
+    unsigned int run_length = 0;
+    for (unsigned int frame = 0; frame < FRAME_COUNT; frame++) {
+        if (get_frame_state(frame) == FRAME_FREE) {
+            if (!run_length) run_start = frame;
+            run_length++;
+            if (run_length == count) return claim_frame_range(run_start, count);
+        } else {
+            run_length = 0;
+        }
+    }
 
-    set_frame_state(frame, FRAME_FREE);
-    free_frame_count++;
-    if (frame < frame_search_hint) frame_search_hint = frame;
+    return 0;
+}
+
+int free_contiguous_frames(unsigned int address, unsigned int count) {
+    if (!frame_allocator_ready || !address || address % PAGE_SIZE || !count) return 0;
+
+    unsigned int first_frame = address / PAGE_SIZE;
+    if (first_frame >= FRAME_COUNT || count > FRAME_COUNT - first_frame) return 0;
+
+    for (unsigned int frame = first_frame; frame < first_frame + count; frame++) {
+        if (get_frame_state(frame) != FRAME_ALLOCATED) return 0;
+    }
+    for (unsigned int frame = first_frame; frame < first_frame + count; frame++) {
+        set_frame_state(frame, FRAME_FREE);
+        free_frame_count++;
+    }
     return 1;
+}
+
+int free_physical_frame(unsigned int address) {
+    return free_contiguous_frames(address, 1);
 }
 
 unsigned int get_free_frame_count(void) {

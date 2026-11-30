@@ -49,10 +49,18 @@ void put_char(char c, unsigned char color) {
         term_x = 0;
         term_y++;
     } else {
+        if (term_x >= 80) {
+            term_x = 0;
+            term_y++;
+        }
         int index = (term_y * 80 + term_x) * 2;
         video_memory[index] = c;
         video_memory[index + 1] = color;
         term_x++;
+        if (term_x >= 80) {
+            term_x = 0;
+            term_y++;
+        }
     }
     scroll();
     update_cursor();
