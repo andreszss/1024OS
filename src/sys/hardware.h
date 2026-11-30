@@ -25,21 +25,28 @@ void get_cpu_name(char *buffer) {
 
 // enteros a texto para impresión rapida sin printf
 void itoa(int n, char *str) {
-    int i = 0, is_neg = 0;
-    if (n < 0) { is_neg = 1; n = -n; }
-    if (n == 0) { str[i++] = '0'; str[i] = '\0'; return; }
-    while (n != 0) {
-        int rem = n % 10;
-        str[i++] = rem + '0';
-        n = n / 10;
+    unsigned int magnitude = (unsigned int)n;
+    int i = 0;
+    if (n < 0) {
+        str[i++] = '-';
+        magnitude = 0u - magnitude;
     }
-    if (is_neg) str[i++] = '-';
+    if (magnitude == 0) {
+        str[i++] = '0';
+        str[i] = '\0';
+        return;
+    }
+    int digits_start = i;
+    while (magnitude != 0) {
+        str[i++] = (magnitude % 10) + '0';
+        magnitude /= 10;
+    }
     str[i] = '\0';
-    // Invertir cadena
-    for (int j = 0; j < i / 2; j++) {
+    for (int j = digits_start; j < digits_start + (i - digits_start) / 2; j++) {
         char temp = str[j];
-        str[j] = str[i - j - 1];
-        str[i - j - 1] = temp;
+        int opposite = i - (j - digits_start) - 1;
+        str[j] = str[opposite];
+        str[opposite] = temp;
     }
 }
 
@@ -50,6 +57,9 @@ struct rtc_time {
 
 static unsigned int boot_time = 0;
 static int boot_time_valid = 0;
+
+static unsigned int rtc_seconds_now(void);
+void uptime_init(void);
 
 static unsigned char rtc_read(unsigned char reg) {
     outb(0x70, reg);
@@ -79,6 +89,118 @@ static int rtc_same(struct rtc_time *a, struct rtc_time *b) {
            a->day == b->day && a->mon == b->mon && a->year == b->year;
 }
 
+static void rtc_read_current(struct rtc_time *t) {
+    struct rtc_time next;
+    do {
+        rtc_read_raw(t);
+        rtc_read_raw(&next);
+    } while (!rtc_same(t, &next));
+
+    unsigned char regb = rtc_read(0x0B);
+    int pm = t->hour & 0x80;
+    t->hour &= 0x7F;
+
+    if (!(regb & 0x04)) {
+        t->sec  = bcd_to_bin(t->sec);
+        t->min  = bcd_to_bin(t->min);
+        t->hour = bcd_to_bin(t->hour);
+        t->day  = bcd_to_bin(t->day);
+        t->mon  = bcd_to_bin(t->mon);
+        t->year = bcd_to_bin(t->year);
+    }
+    if (!(regb & 0x02)) {
+        t->hour = (t->hour % 12) + (pm ? 12 : 0);
+    }
+}
+
+static void rtc_write_register(unsigned char reg, unsigned char value) {
+    outb(0x70, reg);
+    outb(0x71, value);
+}
+
+static unsigned char rtc_to_bcd(unsigned char value) {
+    return (unsigned char)(((value / 10) << 4) | (value % 10));
+}
+
+void rtc_set_time(unsigned char hour, unsigned char minute, unsigned char second) {
+    if (!boot_time_valid) uptime_init();
+    unsigned int current_seconds = rtc_seconds_now();
+    unsigned int elapsed = current_seconds >= boot_time ? current_seconds - boot_time : 0;
+
+    while (rtc_updating());
+    unsigned char regb = rtc_read(0x0B);
+    unsigned char encoded_hour = hour;
+    unsigned char pm = 0;
+
+    if (!(regb & 0x02)) {
+        pm = hour >= 12 ? 0x80 : 0;
+        encoded_hour = hour % 12;
+        if (!encoded_hour) encoded_hour = 12;
+    }
+
+    unsigned char encoded_second = second;
+    unsigned char encoded_minute = minute;
+    if (!(regb & 0x04)) {
+        encoded_second = rtc_to_bcd(second);
+        encoded_minute = rtc_to_bcd(minute);
+        encoded_hour = rtc_to_bcd(encoded_hour);
+    }
+    encoded_hour |= pm;
+
+    rtc_write_register(0x0B, regb | 0x80);
+    rtc_write_register(0x00, encoded_second);
+    rtc_write_register(0x02, encoded_minute);
+    rtc_write_register(0x04, encoded_hour);
+    rtc_write_register(0x0B, regb);
+
+    current_seconds = rtc_seconds_now();
+    boot_time = current_seconds - elapsed;
+    boot_time_valid = 1;
+}
+
+static void rtc_write_two_digits(char *buffer, unsigned char value) {
+    buffer[0] = '0' + value / 10;
+    buffer[1] = '0' + value % 10;
+}
+
+void get_datetime_string(char *buffer) {
+    struct rtc_time now;
+    rtc_read_current(&now);
+
+    buffer[0] = '2';
+    buffer[1] = '0';
+    buffer[2] = '0' + now.year / 10;
+    buffer[3] = '0' + now.year % 10;
+    buffer[4] = '-';
+    rtc_write_two_digits(&buffer[5], now.mon);
+    buffer[7] = '-';
+    rtc_write_two_digits(&buffer[8], now.day);
+    buffer[10] = ' ';
+    rtc_write_two_digits(&buffer[11], now.hour);
+    buffer[13] = ':';
+    rtc_write_two_digits(&buffer[14], now.min);
+    buffer[16] = ':';
+    rtc_write_two_digits(&buffer[17], now.sec);
+    buffer[19] = '\0';
+}
+
+int parse_time_string(const char *time, unsigned char *hour,
+                      unsigned char *minute, unsigned char *second) {
+    for (unsigned int i = 0; i < 8; i++) {
+        if (i == 2 || i == 5) {
+            if (time[i] != ':') return 0;
+        } else if (time[i] < '0' || time[i] > '9') {
+            return 0;
+        }
+    }
+    if (time[8] != '\0') return 0;
+
+    *hour = (unsigned char)((time[0] - '0') * 10 + time[1] - '0');
+    *minute = (unsigned char)((time[3] - '0') * 10 + time[4] - '0');
+    *second = (unsigned char)((time[6] - '0') * 10 + time[7] - '0');
+    return *hour < 24 && *minute < 60 && *second < 60;
+}
+
 // dias desde 1970-01-01 (algoritmo days_from_civil, sin librerias)
 static unsigned int days_from_civil(int y, int m, int d) {
     y -= (m <= 2);
@@ -91,30 +213,10 @@ static unsigned int days_from_civil(int y, int m, int d) {
 
 // segundos desde 1970 segun el RTC (solo importa la diferencia)
 static unsigned int rtc_seconds_now(void) {
-    struct rtc_time a, b;
-    do {                       // leer dos veces hasta que coincidan
-        rtc_read_raw(&a);
-        rtc_read_raw(&b);
-    } while (!rtc_same(&a, &b));
-
-    unsigned char regb = rtc_read(0x0B);
-    int pm = a.hour & 0x80;
-    a.hour &= 0x7F;
-
-    if (!(regb & 0x04)) {      // los valores vienen en BCD
-        a.sec  = bcd_to_bin(a.sec);
-        a.min  = bcd_to_bin(a.min);
-        a.hour = bcd_to_bin(a.hour);
-        a.day  = bcd_to_bin(a.day);
-        a.mon  = bcd_to_bin(a.mon);
-        a.year = bcd_to_bin(a.year);
-    }
-    if (!(regb & 0x02)) {      // modo de 12 horas
-        a.hour = (a.hour % 12) + (pm ? 12 : 0);
-    }
-
-    unsigned int days = days_from_civil(2000 + a.year, a.mon, a.day);
-    return days * 86400u + a.hour * 3600u + a.min * 60u + a.sec;
+    struct rtc_time now;
+    rtc_read_current(&now);
+    unsigned int days = days_from_civil(2000 + now.year, now.mon, now.day);
+    return days * 86400u + now.hour * 3600u + now.min * 60u + now.sec;
 }
 
 // llamar una vez al inicio de kernel_main()

@@ -8,6 +8,85 @@
 
 int last_exit_status = 0;
 
+static void calc_skip_spaces(const char **input) {
+    while (**input == ' ') (*input)++;
+}
+
+static int calc_parse_integer(const char **input, int *value) {
+    int negative = 0;
+    unsigned int magnitude = 0;
+    unsigned int limit;
+
+    if (**input == '+' || **input == '-') {
+        negative = **input == '-';
+        (*input)++;
+    }
+    limit = negative ? 2147483648u : 2147483647u;
+
+    if (**input < '0' || **input > '9') return 0;
+    do {
+        unsigned int digit = (unsigned int)(**input - '0');
+        if (magnitude > (limit - digit) / 10u) return 0;
+        magnitude = magnitude * 10u + digit;
+        (*input)++;
+    } while (**input >= '0' && **input <= '9');
+
+    if (negative) {
+        *value = magnitude == 2147483648u ? (-2147483647 - 1) : -(int)magnitude;
+    } else {
+        *value = (int)magnitude;
+    }
+    return 1;
+}
+
+static int calc_evaluate(const char *input, int *result) {
+    int left, right;
+    char operation;
+    calc_skip_spaces(&input);
+    if (!calc_parse_integer(&input, &left)) return 1;
+
+    calc_skip_spaces(&input);
+    operation = *input++;
+    if (operation != '+' && operation != '-' && operation != '*' &&
+        operation != 'x' && operation != 'X' && operation != '/') return 1;
+
+    calc_skip_spaces(&input);
+    if (!calc_parse_integer(&input, &right)) return 1;
+    calc_skip_spaces(&input);
+    if (*input != '\0') return 1;
+
+    switch (operation) {
+        case '+':
+            if ((right > 0 && left > 2147483647 - right) ||
+                (right < 0 && left < (-2147483647 - 1) - right)) return 3;
+            *result = left + right;
+            break;
+        case '-':
+            if ((right < 0 && left > 2147483647 + right) ||
+                (right > 0 && left < (-2147483647 - 1) + right)) return 3;
+            *result = left - right;
+            break;
+        case '*':
+        case 'x':
+        case 'X':
+            if (left > 0) {
+                if ((right > 0 && left > 2147483647 / right) ||
+                    (right < 0 && right < (-2147483647 - 1) / left)) return 3;
+            } else if (left < 0) {
+                if ((right > 0 && left < (-2147483647 - 1) / right) ||
+                    (right < 0 && right < 2147483647 / left)) return 3;
+            }
+            *result = left * right;
+            break;
+        case '/':
+            if (right == 0) return 2;
+            if (left == (-2147483647 - 1) && right == -1) return 3;
+            *result = left / right;
+            break;
+    }
+    return 0;
+}
+
 int cmd_uname(const char *args) {
     int s = 0, r = 0, v = 0, m = 0;
     int i = 0;
@@ -81,32 +160,85 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     if (strcmp(cmd_buf, "help") == 0) {
-        print("Comandos:\n", 0x0A);
-        print("help: muestra esto.\n", 0x0F);
-        print("help variables: muestra las variables de entorno.\n", 0x0F);
-        print("clear: limpiar la pantalla.\n", 0x0F);
-        print("beep: suena un pitido.\n", 0x0F);
-        print("memtest: prueba asignacion y liberacion de una pagina.\n", 0x0F);
-        print("heaptest: prueba kmalloc y kfree.\n", 0x0F);
-        print("irqtest: prueba el temporizador PIT.\n", 0x0F);
-        print("faulttest: provoca una excepcion fatal de prueba.\n", 0x0F);
-        print("fetch: muestra la info del sistema.\n", 0x0F);
-        print("uname: muestra el nombre y version del sistema (-a -s -r -v -m).\n", 0x0F);
-        print("poweroff: apaga el equipo.\n", 0x0F);
-        print("reboot: reinicia el equipo.\n", 0x0F);
-        print("credits: muestra los creditos.\n", 0x0F);
-        print("whoami: muestra quien eres.\n", 0x0F);
-        print("echo: muestra lo que escribes.\n", 0x0F);
+        print("Comandos para usar 1024OS:\n", 0x0A);
+        print("  calc 12 x 3       calcula enteros (+ - x /).\n", 0x0F);
+        print("  echo <mensaje>    muestra un mensaje.\n", 0x0F);
+        print("  clear             limpia la pantalla.\n", 0x0F);
+        print("  fetch             muestra informacion del sistema.\n", 0x0F);
+        print("  date              muestra fecha y hora del RTC.\n", 0x0F);
+        print("  settime HH:MM:SS  ajusta la hora (formato 24 h).\n", 0x0F);
+        print("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F);
+        print("  whoami / credits  muestra usuario y creditos.\n", 0x0F);
+        print("Comandos de diagnostico:\n", 0x0E);
+        print("  memtest / heaptest / irqtest\n", 0x0F);
+        print("  faulttest         provoca una excepcion fatal.\n", 0x0C);
+        print("  beep / reboot / poweroff\n", 0x0F);
+        print("  help variables    lista variables de entorno.\n", 0x0F);
         print("Flecha arriba/abajo: historial de comandos.\n", 0x0F);
+        print("Ejemplo: calc 20 / 4 (division entera; x multiplica).\n", 0x07);
         return 0;
     } 
     else if (strcmp(cmd_buf, "clear") == 0) {
         clear_screen();
         return 0;
     }
+    else if (strcmp(cmd_buf, "date") == 0) {
+        char datetime[20];
+        get_datetime_string(datetime);
+        print(datetime, 0x0F);
+        print(" (RTC)\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "settime") == 0) {
+        print("Uso: settime HH:MM:SS (formato 24 horas)\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "settime ", 8) == 0) {
+        unsigned char hour, minute, second;
+        if (!parse_time_string(&cmd_buf[8], &hour, &minute, &second)) {
+            print("settime: hora invalida. Usa HH:MM:SS entre 00:00:00 y 23:59:59.\n", 0x0C);
+            return 1;
+        }
+
+        rtc_set_time(hour, minute, second);
+        char datetime[20];
+        get_datetime_string(datetime);
+        print("Hora RTC actualizada: ", 0x0A);
+        print(&datetime[11], 0x0A);
+        print("\n", 0x0F);
+        return 0;
+    }
     else if (strcmp(cmd_buf, "beep") == 0) {
         print("BEEP!\n", 0x0A);
         beep(100);
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "calc", 4) == 0 &&
+             (cmd_buf[4] == '\0' || cmd_buf[4] == ' ')) {
+        if (cmd_buf[4] == '\0') {
+            print("Uso: calc <numero> <+|-|x|/> <numero>\n", 0x0E);
+            return 1;
+        }
+
+        int result;
+        int status = calc_evaluate(&cmd_buf[5], &result);
+        if (status == 1) {
+            print("Uso: calc <numero> <+|-|x|/> <numero>\n", 0x0E);
+            return 1;
+        }
+        if (status == 2) {
+            print("calc: no se puede dividir por cero.\n", 0x0C);
+            return 1;
+        }
+        if (status == 3) {
+            print("calc: el resultado excede el rango de 32 bits.\n", 0x0C);
+            return 1;
+        }
+
+        char result_text[12];
+        itoa(result, result_text);
+        print(result_text, 0x0A);
+        print("\n", 0x0F);
         return 0;
     }
     else if (strcmp(cmd_buf, "memtest") == 0) {
