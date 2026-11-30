@@ -6,6 +6,8 @@
 #define ISO9660_BLOCK_SIZE 2048u
 #define ISO9660_DESCRIPTOR_START 16u
 #define ISO9660_DESCRIPTOR_LIMIT 80u
+#define ISO9660_MAX_DEPTH 40u
+#define ISO9660_COMPONENT_SIZE 80u
 
 #define ATAPI_STATUS_ERR 0x01
 #define ATAPI_STATUS_DRQ 0x08
@@ -18,6 +20,12 @@ typedef struct {
     unsigned char flags;
     char name[256];
 } Iso9660Entry;
+
+typedef struct {
+    unsigned int extent_lba;
+    unsigned int size;
+    char name[ISO9660_COMPONENT_SIZE];
+} Iso9660Directory;
 
 typedef struct {
     const char *name;
@@ -35,6 +43,10 @@ static int iso9660_ready;
 static unsigned int iso9660_root_lba;
 static unsigned int iso9660_root_size;
 static unsigned char iso9660_sector[ISO9660_BLOCK_SIZE];
+static Iso9660Directory iso9660_cwd[ISO9660_MAX_DEPTH];
+static Iso9660Directory iso9660_path_stack[ISO9660_MAX_DEPTH];
+static unsigned int iso9660_cwd_depth;
+static unsigned int iso9660_path_depth;
 
 static void atapi_delay(unsigned short control_base) {
     for (unsigned int i = 0; i < 4; i++) inb(control_base);
@@ -186,16 +198,17 @@ static int iso9660_parse_entry(const unsigned char *record, unsigned int record_
     return 1;
 }
 
-static int iso9660_scan_root(Iso9660EntryVisitor visitor, void *context) {
+static int iso9660_scan_directory(unsigned int directory_lba, unsigned int directory_size,
+                                  Iso9660EntryVisitor visitor, void *context) {
     unsigned int offset = 0;
     int entries = 0;
 
-    while (offset < iso9660_root_size) {
+    while (offset < directory_size) {
         unsigned int block_offset = offset % ISO9660_BLOCK_SIZE;
         unsigned int block_start = offset - block_offset;
-        unsigned int block_size = iso9660_root_size - block_start;
+        unsigned int block_size = directory_size - block_start;
         if (block_size > ISO9660_BLOCK_SIZE) block_size = ISO9660_BLOCK_SIZE;
-        if (!atapi_read_block(iso9660_root_lba + block_start / ISO9660_BLOCK_SIZE,
+        if (!atapi_read_block(directory_lba + block_start / ISO9660_BLOCK_SIZE,
                               iso9660_sector)) return -1;
 
         unsigned int record_size = iso9660_sector[block_offset];
@@ -265,6 +278,10 @@ int iso9660_initialize(void) {
         if (iso9660_root_size % ISO9660_BLOCK_SIZE) root_blocks++;
         if (!iso9660_root_size || iso9660_root_lba > 0xFFFFFFFFu - root_blocks) return 0;
 
+        iso9660_cwd_depth = 0;
+        iso9660_cwd[0].extent_lba = iso9660_root_lba;
+        iso9660_cwd[0].size = iso9660_root_size;
+        iso9660_cwd[0].name[0] = '\0';
         iso9660_ready = 1;
         return 1;
     }
@@ -274,11 +291,6 @@ int iso9660_initialize(void) {
 
 int iso9660_is_ready(void) {
     return iso9660_ready;
-}
-
-int iso9660_list_root(Iso9660EntryVisitor visitor, void *context) {
-    if (!iso9660_ready) return -1;
-    return iso9660_scan_root(visitor, context);
 }
 
 static int iso9660_name_equal(const char *left, const char *right) {
@@ -306,13 +318,157 @@ static void iso9660_find_visitor(const Iso9660Entry *entry, void *context) {
     }
 }
 
-int iso9660_find_root_file(const char *name, Iso9660Entry *entry) {
+static int iso9660_find_in_directory(const Iso9660Directory *directory,
+                                     const char *name, Iso9660Entry *entry) {
     Iso9660FindContext search = {name, entry, 0};
-    if (!iso9660_ready) return -1;
-
-    int result = iso9660_scan_root(iso9660_find_visitor, &search);
+    int result = iso9660_scan_directory(directory->extent_lba, directory->size,
+                                        iso9660_find_visitor, &search);
     if (result < 0) return -1;
     return search.found;
+}
+
+static void iso9660_copy_directory(Iso9660Directory *destination,
+                                   const Iso9660Directory *source) {
+    destination->extent_lba = source->extent_lba;
+    destination->size = source->size;
+    for (unsigned int i = 0; i < ISO9660_COMPONENT_SIZE; i++) {
+        destination->name[i] = source->name[i];
+    }
+}
+
+static int iso9660_directory_from_entry(Iso9660Directory *directory,
+                                        const Iso9660Entry *entry) {
+    unsigned int length = 0;
+    while (entry->name[length] && length < ISO9660_COMPONENT_SIZE - 1) {
+        directory->name[length] = entry->name[length];
+        length++;
+    }
+    if (entry->name[length]) return 0;
+
+    directory->extent_lba = entry->extent_lba;
+    directory->size = entry->size;
+    directory->name[length] = '\0';
+    return 1;
+}
+
+static int iso9660_resolve_directory(const char *path) {
+    if (!iso9660_ready) return -1;
+    if (!path) path = "";
+
+    if (*path == '/') {
+        iso9660_copy_directory(&iso9660_path_stack[0], &iso9660_cwd[0]);
+        iso9660_path_depth = 0;
+        path++;
+    } else {
+        iso9660_path_depth = iso9660_cwd_depth;
+        for (unsigned int i = 0; i <= iso9660_cwd_depth; i++) {
+            iso9660_copy_directory(&iso9660_path_stack[i], &iso9660_cwd[i]);
+        }
+    }
+
+    while (*path) {
+        while (*path == '/') path++;
+        if (!*path) break;
+
+        char component[ISO9660_COMPONENT_SIZE];
+        unsigned int length = 0;
+        while (path[length] && path[length] != '/') {
+            if (length >= sizeof(component) - 1) return 0;
+            component[length] = path[length];
+            length++;
+        }
+        component[length] = '\0';
+        path += length;
+
+        if (length == 1 && component[0] == '.') continue;
+        if (length == 2 && component[0] == '.' && component[1] == '.') {
+            if (iso9660_path_depth) iso9660_path_depth--;
+            continue;
+        }
+
+        if (iso9660_path_depth + 1 >= ISO9660_MAX_DEPTH) return 0;
+        Iso9660Entry child;
+        int found = iso9660_find_in_directory(
+            &iso9660_path_stack[iso9660_path_depth], component, &child);
+        if (found <= 0) return found;
+        if (!(child.flags & 0x02)) return 0;
+        if (!iso9660_directory_from_entry(
+                &iso9660_path_stack[iso9660_path_depth + 1], &child)) return 0;
+        iso9660_path_depth++;
+    }
+    return 1;
+}
+
+int iso9660_change_directory(const char *path) {
+    int resolved = iso9660_resolve_directory(path);
+    if (resolved <= 0) return resolved;
+
+    iso9660_cwd_depth = iso9660_path_depth;
+    for (unsigned int i = 0; i <= iso9660_cwd_depth; i++) {
+        iso9660_copy_directory(&iso9660_cwd[i], &iso9660_path_stack[i]);
+    }
+    return 1;
+}
+
+int iso9660_get_current_path(char *buffer, unsigned int capacity) {
+    if (!iso9660_ready || capacity < 2) return 0;
+
+    unsigned int offset = 0;
+    buffer[offset++] = '/';
+    for (unsigned int directory = 1; directory <= iso9660_cwd_depth; directory++) {
+        if (directory > 1) {
+            if (offset + 1 >= capacity) return 0;
+            buffer[offset++] = '/';
+        }
+        for (unsigned int i = 0; iso9660_cwd[directory].name[i]; i++) {
+            if (offset + 1 >= capacity) return 0;
+            buffer[offset++] = iso9660_cwd[directory].name[i];
+        }
+    }
+    buffer[offset] = '\0';
+    return 1;
+}
+
+int iso9660_list_directory(const char *path, Iso9660EntryVisitor visitor,
+                           void *context) {
+    int resolved = iso9660_resolve_directory(path);
+    if (resolved <= 0) return -1;
+    Iso9660Directory *directory = &iso9660_path_stack[iso9660_path_depth];
+    return iso9660_scan_directory(directory->extent_lba, directory->size,
+                                  visitor, context);
+}
+
+int iso9660_find_file(const char *path, Iso9660Entry *entry) {
+    if (!path || !*path) return 0;
+    unsigned int length = 0;
+    int last_slash = -1;
+    while (path[length]) {
+        if (path[length] == '/') last_slash = (int)length;
+        if (length >= ISO9660_COMPONENT_SIZE - 1) return 0;
+        length++;
+    }
+    if (!length) return 0;
+
+    const char *name = path;
+    char parent[ISO9660_COMPONENT_SIZE];
+    if (last_slash >= 0) {
+        name = &path[last_slash + 1];
+        if (!*name) return 0;
+        if (last_slash == 0) {
+            parent[0] = '/';
+            parent[1] = '\0';
+        } else {
+            for (int i = 0; i < last_slash; i++) parent[i] = path[i];
+            parent[last_slash] = '\0';
+        }
+    } else {
+        parent[0] = '\0';
+    }
+
+    int resolved = iso9660_resolve_directory(parent);
+    if (resolved <= 0) return resolved;
+    return iso9660_find_in_directory(
+        &iso9660_path_stack[iso9660_path_depth], name, entry);
 }
 
 int iso9660_read_file(const Iso9660Entry *entry, unsigned int offset,

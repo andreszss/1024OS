@@ -190,8 +190,9 @@ int parse_and_execute_single(char *cmd_buf) {
         print("  fetch             muestra informacion del sistema.\n", 0x0F);
         print("  date              muestra fecha y hora del RTC.\n", 0x0F);
         print("  settime HH:MM:SS  ajusta la hora (formato 24 h).\n", 0x0F);
-        print("  ls                lista la raiz de la ISO9660.\n", 0x0F);
-        print("  cat <archivo>     muestra un archivo de texto de la ISO.\n", 0x0F);
+        print("  ls [ruta]         lista un directorio ISO9660.\n", 0x0F);
+        print("  cd <ruta>         cambia directorio; pwd muestra la ruta.\n", 0x0F);
+        print("  cat <ruta>        muestra un archivo de texto de la ISO.\n", 0x0F);
         print("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F);
         print("  whoami / credits  muestra usuario y creditos.\n", 0x0F);
         print("Comandos de diagnostico:\n", 0x0E);
@@ -207,13 +208,36 @@ int parse_and_execute_single(char *cmd_buf) {
         clear_screen();
         return 0;
     }
-    else if (strcmp(cmd_buf, "ls") == 0) {
-        int count = iso9660_list_root(iso_print_entry, 0);
-        if (count < 0) {
-            print("ls: no se pudo leer el directorio ISO9660.\n", 0x0C);
+    else if (strcmp(cmd_buf, "pwd") == 0) {
+        char path[ISO9660_COMPONENT_SIZE];
+        if (!iso9660_get_current_path(path, sizeof(path))) {
+            print("pwd: ISO9660 no disponible o ruta demasiado larga.\n", 0x0C);
             return 1;
         }
-        if (!count) print("La raiz de la ISO esta vacia.\n", 0x07);
+        print(path, 0x0F);
+        print("\n", 0x0F);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "cd") == 0) {
+        print("Uso: cd <directorio>\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "cd ", 3) == 0) {
+        int changed = iso9660_change_directory(&cmd_buf[3]);
+        if (changed <= 0) {
+            print("cd: directorio no encontrado o no se pudo leer.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "ls") == 0 || strncmp(cmd_buf, "ls ", 3) == 0) {
+        const char *path = cmd_buf[2] == ' ' ? &cmd_buf[3] : "";
+        int count = iso9660_list_directory(path, iso_print_entry, 0);
+        if (count < 0) {
+            print("ls: ruta no encontrada o directorio ilegible.\n", 0x0C);
+            return 1;
+        }
+        if (!count) print("El directorio esta vacio.\n", 0x07);
         return 0;
     }
     else if (strcmp(cmd_buf, "cat") == 0) {
@@ -222,13 +246,13 @@ int parse_and_execute_single(char *cmd_buf) {
     }
     else if (strncmp(cmd_buf, "cat ", 4) == 0) {
         Iso9660Entry entry;
-        int found = iso9660_find_root_file(&cmd_buf[4], &entry);
+        int found = iso9660_find_file(&cmd_buf[4], &entry);
         if (found < 0) {
-            print("cat: error al leer el directorio ISO9660.\n", 0x0C);
+            print("cat: error al resolver la ruta ISO9660.\n", 0x0C);
             return 1;
         }
         if (!found) {
-            print("cat: archivo no encontrado en la raiz de la ISO.\n", 0x0C);
+            print("cat: archivo no encontrado.\n", 0x0C);
             return 1;
         }
         if (entry.flags & 0x02) {

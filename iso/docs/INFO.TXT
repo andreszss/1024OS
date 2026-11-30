@@ -1,0 +1,12 @@
+1024OS ISO9660 directory test
+
+This file is inside the docs directory.
+Try:
+  cd docs
+  pwd
+  ls
+  cat INFO.TXT
+
+Paths can also be used from the root:
+  ls /docs
+  cat /docs/INFO.TXT
