@@ -2,6 +2,7 @@
 #define HARDWARE_H
 
 #include <sys/cpu.h>
+#include <sys/memory.h>
 
 // obtener nombre real del procesador
 void get_cpu_name(char *buffer) {
@@ -20,18 +21,6 @@ void get_cpu_name(char *buffer) {
     } else {
         get_cpu_vendor(buffer);
     }
-}
-
-// obtener memoria ram 
-unsigned int get_total_ram_mb() {
-    outb(0x70, 0x30);
-    unsigned char low = inb(0x71);
-    outb(0x70, 0x31);
-    unsigned char high = inb(0x71);
-    
-    unsigned int kb_ext = (high << 8) | low;
-    // 1MB base + Memoria Extendida en MB
-    return 1 + (kb_ext / 1024);
 }
 
 // enteros a texto para impresión rapida sin printf

@@ -7,9 +7,10 @@
 #include <sys/commands.h>
 #include <sys/keyboard.h>
 
-void kernel_main(void) asm("kernel_main");
+void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) asm("kernel_main");
 
-void kernel_main() {
+void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
+    memory_init(multiboot_magic, multiboot_info);
     init_env_variables();
     uptime_init();
     beep(200);
@@ -20,12 +21,17 @@ void kernel_main() {
     char cpu_name[50];
     char mem_str[12];
     get_cpu_name(cpu_name);
-    itoa(get_total_ram_mb(), mem_str);
 
     print("1024OS v0.4 (stable)\n", 0x0F);
     print("kernel: 1024 0.2-RELEASE\n", 0x0F);
     print("cpu0: ", 0x0F); print(cpu_name, 0x0F); print("\n", 0x0F);
-    print("real mem = ", 0x0F); print(mem_str, 0x0F); print(" MB\n", 0x0F);
+    print("usable mem = ", 0x0F);
+    if (has_usable_memory_info()) {
+        itoa(get_usable_ram_mb(), mem_str);
+        print(mem_str, 0x0F); print(" MiB\n", 0x0F);
+    } else {
+        print("unavailable (no Multiboot memory map)\n", 0x0C);
+    }
     print("init: iniciando\n", 0x0F);
     print("init: pantalla limpiada\n", 0x0F);
     print("Bienvenido a ", 0x0F); print("1024OS", 0x0A); print("!\n", 0x0F);

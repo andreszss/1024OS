@@ -2,8 +2,8 @@ bits 32                         ; El bootloader Multiboot entra directamente en 
 section .multiboot
     align 4
     dd 0x1BADB002               ; Número mágico para que QEMU reconozca el kernel
-    dd 0x00                     ; Flags (0 porque no pedimos módulos extra)
-    dd - (0x1BADB002 + 0x00)    ; Checksum (La suma de los tres debe dar 0)
+    dd 0x03                     ; Alinear módulos y solicitar información de memoria
+    dd - (0x1BADB002 + 0x03)    ; Checksum
 
 section .text
 global _start
@@ -15,6 +15,8 @@ _start:
     mov esp, stack_space        ; Configuramos el puntero de pila (stack)
     
     ; --- SALTO AL KERNEL ---
+    push ebx                    ; Segundo argumento: información Multiboot
+    push eax                    ; Primer argumento: magic Multiboot
     call kernel_main            ; Llamamos a tu función en C
 
     ; --- BUCLE DE SEGURIDAD ---

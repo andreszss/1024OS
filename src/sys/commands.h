@@ -120,15 +120,11 @@ int parse_and_execute_single(char *cmd_buf) {
         char cpu_name[50];
         get_cpu_name(cpu_name);
 
-        unsigned int total_ram = get_total_ram_mb();
-        unsigned int used_ram = 2; 
-
         char uptime[20];
         get_uptime_string(uptime);
 
-        char ram_used_str[10], ram_total_str[10];
-        itoa(used_ram, ram_used_str);
-        itoa(total_ram, ram_total_str);
+        char ram_total_str[10];
+        if (has_usable_memory_info()) itoa(get_usable_ram_mb(), ram_total_str);
 
         print(" _    ___   ____   _  _   \n", 0x0B);
         print("/ |  / _ \\ |___ \\ | || |  \n", 0x0B);
@@ -141,9 +137,12 @@ int parse_and_execute_single(char *cmd_buf) {
         print("Uptime:        ", 0x0F); print(uptime, 0x0F); print("\n", 0x0F);
         print("CPU:           ", 0x0F); print(cpu_name, 0x0F); print("\n", 0x0F);
         print("iGPU/GPU:      Generic VGA Compatible Adapter\n", 0x0F);
-        print("RAM:           ", 0x0F); 
-        print(ram_used_str, 0x0F); print(" MiB / ", 0x0F); 
-        print(ram_total_str, 0x0F); print(" MiB\n", 0x0F);
+        print("RAM disponible:", 0x0F);
+        if (has_usable_memory_info()) {
+            print(" ", 0x0F); print(ram_total_str, 0x0F); print(" MiB\n", 0x0F);
+        } else {
+            print(" desconocida (sin mapa Multiboot)\n", 0x0C);
+        }
         print("Pantalla:      VGA Text Mode\n", 0x0F);
         print("Arch:          i386 (x86)\n", 0x0F);
         return 0;
