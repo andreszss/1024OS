@@ -26,10 +26,10 @@ void init_env_variables() {
     env_var_count = 0;
 
     strcpy(env_vars[0].name, "version");
-    strcpy(env_vars[0].value, "0.4 (stable)");
+    strcpy(env_vars[0].value, "0.5-rc1");
 
     strcpy(env_vars[1].name, "kernel");
-    strcpy(env_vars[1].value, "0.2-RELEASE");
+    strcpy(env_vars[1].value, "0.3-rc1");
 
     strcpy(env_vars[2].name, "device");
     strcpy(env_vars[2].value, "PC x86 (Compatible)");

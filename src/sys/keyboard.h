@@ -1,6 +1,35 @@
 #ifndef KEYBOARD_H
 #define KEYBOARD_H
 
+#define KEYBOARD_QUEUE_SIZE 64
+
+static unsigned char keyboard_scancode_queue[KEYBOARD_QUEUE_SIZE];
+static volatile unsigned int keyboard_queue_head;
+static volatile unsigned int keyboard_queue_tail;
+
+void keyboard_queue_initialize(void) {
+    keyboard_queue_head = 0;
+    keyboard_queue_tail = 0;
+}
+
+void keyboard_queue_push(unsigned char scancode) {
+    unsigned int next = (keyboard_queue_head + 1) & (KEYBOARD_QUEUE_SIZE - 1);
+    if (next == keyboard_queue_tail) return;
+    keyboard_scancode_queue[keyboard_queue_head] = scancode;
+    keyboard_queue_head = next;
+}
+
+int keyboard_queue_pop(unsigned char *scancode) {
+    if (keyboard_queue_tail == keyboard_queue_head) return 0;
+    *scancode = keyboard_scancode_queue[keyboard_queue_tail];
+    keyboard_queue_tail = (keyboard_queue_tail + 1) & (KEYBOARD_QUEUE_SIZE - 1);
+    return 1;
+}
+
+int keyboard_queue_has_data(void) {
+    return keyboard_queue_tail != keyboard_queue_head;
+}
+
 char get_ascii(unsigned char sc, int shift) {
     static char map_normal[128] = {
         0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 0, 0, 0, 0,

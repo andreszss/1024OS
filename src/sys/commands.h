@@ -3,6 +3,7 @@
 
 #include <sys/hardware.h>
 #include <sys/heap.h>
+#include <sys/interrupts.h>
 
 int last_exit_status = 0;
 
@@ -86,6 +87,7 @@ int parse_and_execute_single(char *cmd_buf) {
         print("beep: suena un pitido.\n", 0x0F);
         print("memtest: prueba asignacion y liberacion de una pagina.\n", 0x0F);
         print("heaptest: prueba kmalloc y kfree.\n", 0x0F);
+        print("irqtest: prueba el temporizador PIT.\n", 0x0F);
         print("fetch: muestra la info del sistema.\n", 0x0F);
         print("uname: muestra el nombre y version del sistema (-a -s -r -v -m).\n", 0x0F);
         print("poweroff: apaga el equipo.\n", 0x0F);
@@ -146,6 +148,21 @@ int parse_and_execute_single(char *cmd_buf) {
         }
 
         print("heaptest: kmalloc/kfree y coalescencia OK.\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "irqtest") == 0) {
+        unsigned int start = pit_get_ticks();
+        pit_sleep_ms(100);
+        unsigned int elapsed = pit_get_ticks() - start;
+        if (elapsed < 5) {
+            print("irqtest: el PIT no genero suficientes interrupciones.\n", 0x0C);
+            return 1;
+        }
+        print("irqtest: IRQ0/PIT activo (", 0x0A);
+        char tick_count[12];
+        itoa((int)elapsed, tick_count);
+        print(tick_count, 0x0A);
+        print(" ticks en 100 ms).\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "reboot") == 0) {

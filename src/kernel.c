@@ -4,8 +4,9 @@
 #include <sys/functions.h>
 #include <sys/variables.h>
 #include <sys/hardware.h>
-#include <sys/commands.h>
 #include <sys/keyboard.h>
+#include <sys/interrupts.h>
+#include <sys/commands.h>
 
 void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) asm("kernel_main");
 
@@ -14,16 +15,14 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     init_env_variables();
     uptime_init();
     beep(200);
-    outb(0x21, 0xFD);
-    outb(0xA1, 0xFF);
     clear_screen();
     
     char cpu_name[50];
     char mem_str[12];
     get_cpu_name(cpu_name);
 
-    print("1024OS v0.4 (stable)\n", 0x0F);
-    print("kernel: 1024 0.2-RELEASE\n", 0x0F);
+    print("1024OS v", 0x0F); print(get_env_var("version"), 0x0F); print("\n", 0x0F);
+    print("kernel: 1024 ", 0x0F); print(get_env_var("kernel"), 0x0F); print("\n", 0x0F);
     print("cpu0: ", 0x0F); print(cpu_name, 0x0F); print("\n", 0x0F);
     print("usable mem = ", 0x0F);
     if (has_usable_memory_info()) {
@@ -36,10 +35,12 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     print("init: pantalla limpiada\n", 0x0F);
     print("Bienvenido a ", 0x0F); print("1024OS", 0x0A); print("!\n", 0x0F);
     print("-> ", 0x07);
+    interrupts_initialize();
+    asm volatile ("sti");
 
     while(1) {
-        if (inb(0x64) & 0x01) {
-            unsigned char sc = inb(0x60);
+        unsigned char sc;
+        while (keyboard_queue_pop(&sc)) {
             if (sc == 0x2A || sc == 0x36) {
                 shift_pressed = 1;
             } 
@@ -65,6 +66,13 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
                     }
                 }
             }
+        }
+
+        asm volatile ("cli" ::: "memory");
+        if (keyboard_queue_has_data()) {
+            asm volatile ("sti" ::: "memory");
+        } else {
+            asm volatile ("sti; hlt" ::: "memory");
         }
     }
 }

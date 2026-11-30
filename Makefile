@@ -7,13 +7,13 @@ QEMU_SERIAL = stdio
 
 ifeq ($(OS),Windows_NT)
 define LINK_KERNEL
-	ld -m i386pe -T src/linker.ld src/boot.o src/kernel.o -o temp.elf
+	ld -m i386pe -T src/linker.ld src/boot.o src/interrupts.o src/kernel.o -o temp.elf
 	objcopy -O elf32-i386 temp.elf $(KERNEL)
 	rm -f temp.elf
 endef
 else
 define LINK_KERNEL
-	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld src/boot.o src/kernel.o -o $(KERNEL)
+	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld src/boot.o src/interrupts.o src/kernel.o -o $(KERNEL)
 endef
 endif
 
@@ -29,10 +29,13 @@ debug: $(ISO)
 src/boot.o: src/boot.asm
 	nasm -f elf32 src/boot.asm -o src/boot.o
 
+src/interrupts.o: src/interrupts.asm
+	nasm -f elf32 src/interrupts.asm -o src/interrupts.o
+
 src/kernel.o: src/kernel.c
 	gcc -m32 -ffreestanding -fno-pic -fno-stack-protector -Isrc -c src/kernel.c -o src/kernel.o
 
-$(KERNEL): src/boot.o src/kernel.o
+$(KERNEL): src/boot.o src/interrupts.o src/kernel.o
 	$(call LINK_KERNEL)
 	mkdir -p $(ISO_DIR)
 	mv $(KERNEL) $(ISO_DIR)/
