@@ -36,7 +36,7 @@ char get_ascii(unsigned char sc, int shift) {
         'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', 0, 0, 0, 0,
         'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 0, 0, 0, 0, 0,
         'z', 'x', 'c', 'v', 'b', 'n', 'm',
-        [0x27] = ';', [0x35] = '/'
+        [0x27] = ';', [0x34] = '.', [0x35] = '/'
     };
     
     static char map_shift[128] = {
@@ -44,7 +44,7 @@ char get_ascii(unsigned char sc, int shift) {
         'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 0, 0, 0, 0,
         'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 0, 0, 0, 0, 0,
         'Z', 'X', 'C', 'V', 'B', 'N', 'M',
-        [0x27] = ':', [0x35] = '?'
+        [0x27] = ':', [0x34] = '>', [0x35] = '?'
     };
 
     if (sc == 0x39) return ' ';

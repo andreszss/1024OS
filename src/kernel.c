@@ -5,6 +5,7 @@
 #include <sys/variables.h>
 #include <sys/hardware.h>
 #include <sys/keyboard.h>
+#include <sys/iso9660.h>
 #include <sys/interrupts.h>
 #include <sys/line_editor.h>
 #include <sys/commands.h>
@@ -88,8 +89,13 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     print("init: iniciando\n", 0x0F);
     print("init: pantalla limpiada\n", 0x0F);
     print("Bienvenido a ", 0x0F); print("1024OS", 0x0A); print("!\n", 0x0F);
-    print("-> ", 0x07);
     interrupts_initialize();
+    if (iso9660_initialize()) {
+        print("init: ISO9660 listo (solo lectura)\n", 0x0A);
+    } else {
+        print("init: CD-ROM ISO9660 no disponible\n", 0x0E);
+    }
+    print("-> ", 0x07);
     asm volatile ("sti");
 
     while(1) {

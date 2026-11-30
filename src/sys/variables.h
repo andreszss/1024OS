@@ -26,7 +26,7 @@ void init_env_variables() {
     env_var_count = 0;
 
     strcpy(env_vars[0].name, "version");
-    strcpy(env_vars[0].value, "0.5-rc1");
+    strcpy(env_vars[0].value, "0.5-rc2");
 
     strcpy(env_vars[1].name, "kernel");
     strcpy(env_vars[1].value, "0.3-rc1");

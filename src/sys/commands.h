@@ -4,9 +4,32 @@
 #include <sys/hardware.h>
 #include <sys/heap.h>
 #include <sys/interrupts.h>
+#include <sys/iso9660.h>
 #include <sys/line_editor.h>
 
 int last_exit_status = 0;
+
+static void iso_print_entry(const Iso9660Entry *entry, void *context) {
+    (void)context;
+    print("  ", 0x07);
+    print(entry->name, 0x0F);
+    if (entry->flags & 0x02) print("/", 0x0B);
+    print("\n", 0x07);
+}
+
+static void iso_print_text_byte(unsigned char value) {
+    if (value == '\r') return;
+    if (value == '\n') {
+        print("\n", 0x0F);
+    } else if (value == '\t') {
+        print("    ", 0x0F);
+    } else if (value >= 32 && value <= 126) {
+        char character[2] = {(char)value, '\0'};
+        print(character, 0x0F);
+    } else {
+        print(".", 0x07);
+    }
+}
 
 static void calc_skip_spaces(const char **input) {
     while (**input == ' ') (*input)++;
@@ -167,6 +190,8 @@ int parse_and_execute_single(char *cmd_buf) {
         print("  fetch             muestra informacion del sistema.\n", 0x0F);
         print("  date              muestra fecha y hora del RTC.\n", 0x0F);
         print("  settime HH:MM:SS  ajusta la hora (formato 24 h).\n", 0x0F);
+        print("  ls                lista la raiz de la ISO9660.\n", 0x0F);
+        print("  cat <archivo>     muestra un archivo de texto de la ISO.\n", 0x0F);
         print("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F);
         print("  whoami / credits  muestra usuario y creditos.\n", 0x0F);
         print("Comandos de diagnostico:\n", 0x0E);
@@ -180,6 +205,53 @@ int parse_and_execute_single(char *cmd_buf) {
     } 
     else if (strcmp(cmd_buf, "clear") == 0) {
         clear_screen();
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "ls") == 0) {
+        int count = iso9660_list_root(iso_print_entry, 0);
+        if (count < 0) {
+            print("ls: no se pudo leer el directorio ISO9660.\n", 0x0C);
+            return 1;
+        }
+        if (!count) print("La raiz de la ISO esta vacia.\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "cat") == 0) {
+        print("Uso: cat <archivo>\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "cat ", 4) == 0) {
+        Iso9660Entry entry;
+        int found = iso9660_find_root_file(&cmd_buf[4], &entry);
+        if (found < 0) {
+            print("cat: error al leer el directorio ISO9660.\n", 0x0C);
+            return 1;
+        }
+        if (!found) {
+            print("cat: archivo no encontrado en la raiz de la ISO.\n", 0x0C);
+            return 1;
+        }
+        if (entry.flags & 0x02) {
+            print("cat: la ruta indicada es un directorio.\n", 0x0C);
+            return 1;
+        }
+
+        unsigned char buffer[ISO9660_BLOCK_SIZE];
+        unsigned int offset = 0;
+        unsigned char last_character = '\n';
+        while (offset < entry.size) {
+            int amount = iso9660_read_file(&entry, offset, buffer, sizeof(buffer));
+            if (amount <= 0) {
+                print("cat: error al leer el archivo desde el CD.\n", 0x0C);
+                return 1;
+            }
+            for (int i = 0; i < amount; i++) {
+                iso_print_text_byte(buffer[i]);
+                last_character = buffer[i];
+            }
+            offset += (unsigned int)amount;
+        }
+        if (last_character != '\n') print("\n", 0x0F);
         return 0;
     }
     else if (strcmp(cmd_buf, "date") == 0) {
