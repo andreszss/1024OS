@@ -113,3 +113,30 @@ void vga_fill_rect(int x, int y, int w, int h, unsigned char color) {
         }
     }
 }
+
+void vga_draw_char(int x, int y, char c, unsigned char fg) {
+    if (!font_saved) return;
+    const unsigned char *glyph = &saved_font[(unsigned char)c * 16];
+    for (int row = 0; row < 16; row++) {
+        unsigned char bits = glyph[row];
+        for (int col = 0; col < 8; col++) {
+            if (bits & (0x80 >> col)) {
+                vga_put_pixel(x + col, y + row, fg);
+            }
+        }
+    }
+}
+
+void vga_draw_string(int x, int y, const char *str, unsigned char fg) {
+    int cx = x;
+    while (*str) {
+        if (*str == '\n') {
+            cx = x;
+            y += 16;
+        } else {
+            vga_draw_char(cx, y, *str, fg);
+            cx += 8;
+        }
+        str++;
+    }
+}

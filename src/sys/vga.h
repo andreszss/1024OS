@@ -9,5 +9,7 @@ void vga_exit_to_text(void);
 void vga_clear(unsigned char color);
 void vga_put_pixel(int x, int y, unsigned char color);
 void vga_fill_rect(int x, int y, int w, int h, unsigned char color);
+void vga_draw_char(int x, int y, char c, unsigned char fg);
+void vga_draw_string(int x, int y, const char *str, unsigned char fg);
 
 #endif

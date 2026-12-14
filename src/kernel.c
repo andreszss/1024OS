@@ -9,6 +9,7 @@
 #include <sys/iso9660.h>
 #include <sys/interrupts.h>
 #include <sys/memory.h>
+#include <sys/mouse.h>
 #include <sys/paging.h>
 #include <sys/ramfs.h>
 #include <sys/serial.h>
@@ -99,6 +100,7 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     print("init: pantalla limpiada\n", 0x0F);
     print("Bienvenido a ", 0x0F); print("1024OS", 0x0A); print("!\n", 0x0F);
     interrupts_initialize();
+    mouse_init();
     klog_write("[boot] IDT/PIC interrupts initialized\n");
     if (iso9660_initialize()) {
         print("init: ISO9660 listo (solo lectura)\n", 0x0A);

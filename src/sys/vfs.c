@@ -1,4 +1,5 @@
 #include <sys/vfs.h>
+#include <sys/diskfs.h>
 #include <sys/functions.h>
 #include <sys/iso9660.h>
 #include <sys/ramfs.h>
@@ -34,6 +35,9 @@ int vfs_ls(const char *path) {
         ramfs_ls();
         return 0;
     }
+    if (path && (strcmp(path, "/disk") == 0 || strncmp(path, "/disk/", 6) == 0)) {
+        return diskfs_ls();
+    }
     if (!iso9660_is_ready()) {
         print("ls: ISO9660 no disponible (prueba 'ls /ram').\n", 0x0C);
         return -1;
@@ -46,6 +50,13 @@ int vfs_cat(const char *path) {
     if (vfs_is_ram_path(path, &sub)) {
         if (!*sub || ramfs_read(sub) != 0) {
             print("cat: archivo no encontrado en /ram.\n", 0x0C);
+            return -1;
+        }
+        return 0;
+    }
+    if (path && strncmp(path, "/disk/", 6) == 0) {
+        if (diskfs_read(path + 6) != 0) {
+            print("cat: archivo no encontrado en /disk.\n", 0x0C);
             return -1;
         }
         return 0;

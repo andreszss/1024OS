@@ -9,6 +9,7 @@
 #include <sys/line_editor.h>
 #include <sys/ata.h>
 #include <sys/cpu.h>
+#include <sys/diskfs.h>
 #include <sys/elf.h>
 #include <sys/gdt.h>
 #include <sys/keyboard.h>
@@ -261,8 +262,29 @@ int parse_and_execute_single(char *cmd_buf) {
                 itoa((int)lines, num); print(num, 0x0F); print(" lines, ", 0x07);
                 itoa((int)words, num); print(num, 0x0F); print(" words, ", 0x07);
                 itoa((int)cap_len, num); print(num, 0x0F); print(" bytes\n", 0x07);
+            } else if (strncmp(right, "grep ", 5) == 0) {
+                const char *pat = right + 5;
+                unsigned int pat_len = 0;
+                while (pat[pat_len]) pat_len++;
+                char line[128];
+                unsigned int li = 0;
+                for (unsigned int j = 0; j < cap_len; j++) {
+                    line[li++] = cap[j];
+                    if (cap[j] == '\n' || li >= sizeof(line) - 1) {
+                        line[li] = '\0';
+                        int match = 0;
+                        for (unsigned int k = 0; k + pat_len <= li; k++) {
+                            if (strncmp(&line[k], pat, (int)pat_len) == 0) {
+                                match = 1;
+                                break;
+                            }
+                        }
+                        if (match) print(line, 0x0F);
+                        li = 0;
+                    }
+                }
             } else {
-                print("Pipe: destino soportado: less, head, wc.\n", 0x0E);
+                print("Pipe: destino soportado: less, head, wc, grep.\n", 0x0E);
                 rc = 1;
             }
             kfree(cap);
@@ -543,6 +565,20 @@ int parse_and_execute_single(char *cmd_buf) {
         task_list();
         return 0;
     }
+    else if (strcmp(cmd_buf, "top") == 0) {
+        while (1) {
+            clear_screen();
+            print("1024OS top (pulsa 'q' para salir)\n\n", 0x0E);
+            task_list();
+            for (int i = 0; i < 20; i++) {
+                unsigned char sc;
+                if (keyboard_queue_pop(&sc) && !(sc & 0x80) && sc == 0x10) {
+                    return 0;
+                }
+                pit_sleep_ms(25);
+            }
+        }
+    }
     else if (strcmp(cmd_buf, "spawn") == 0) {
         int pid = task_spawn("worker", task_demo_worker);
         if (pid < 0) {
@@ -655,6 +691,14 @@ int parse_and_execute_single(char *cmd_buf) {
         print("Teclado cambiado a: ", 0x0A);
         print(keyboard_get_layout(), 0x0F);
         print("\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "mkfs.disk") == 0) {
+        if (diskfs_format() != 0) {
+            print("mkfs.disk: error formateando ATA.\n", 0x0C);
+            return 1;
+        }
+        print("Disco /disk formateado.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "lsblk") == 0) {

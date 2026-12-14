@@ -3,6 +3,7 @@ bits 32
 section .text
 global irq0_stub
 global irq1_stub
+global irq12_stub
 global syscall_stub
 global interrupt_halt_stub
 global isr0
@@ -39,6 +40,7 @@ global isr30
 global isr31
 extern pit_irq_handler
 extern keyboard_irq_handler
+extern mouse_irq_handler
 extern syscall_handler
 extern exception_handler
 
@@ -108,6 +110,13 @@ irq1_stub:
     pusha
     cld
     call keyboard_irq_handler
+    popa
+    iretd
+
+irq12_stub:
+    pusha
+    cld
+    call mouse_irq_handler
     popa
     iretd
 
