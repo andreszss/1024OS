@@ -1,0 +1,554 @@
+#include <sys/commands.h>
+#include <sys/functions.h>
+#include <sys/variables.h>
+#include <sys/hardware.h>
+#include <sys/memory.h>
+#include <sys/heap.h>
+#include <sys/interrupts.h>
+#include <sys/iso9660.h>
+#include <sys/line_editor.h>
+#include <sys/cpu.h>
+#include <sys/sysrecurses.h>
+
+int last_exit_status = 0;
+
+static void iso_print_entry(const Iso9660Entry *entry, void *context) {
+    (void)context;
+    print("  ", 0x07);
+    print(entry->name, 0x0F);
+    if (entry->flags & 0x02) print("/", 0x0B);
+    print("\n", 0x07);
+}
+
+static void iso_print_text_byte(unsigned char value) {
+    if (value == '\r') return;
+    if (value == '\n') {
+        print("\n", 0x0F);
+    } else if (value == '\t') {
+        print("    ", 0x0F);
+    } else if (value >= 32 && value <= 126) {
+        char character[2] = {(char)value, '\0'};
+        print(character, 0x0F);
+    } else {
+        print(".", 0x07);
+    }
+}
+
+static void calc_skip_spaces(const char **input) {
+    while (**input == ' ') (*input)++;
+}
+
+static int calc_parse_integer(const char **input, int *value) {
+    int negative = 0;
+    unsigned int magnitude = 0;
+    unsigned int limit;
+
+    if (**input == '+' || **input == '-') {
+        negative = **input == '-';
+        (*input)++;
+    }
+    limit = negative ? 2147483648u : 2147483647u;
+
+    if (**input < '0' || **input > '9') return 0;
+    do {
+        unsigned int digit = (unsigned int)(**input - '0');
+        if (magnitude > (limit - digit) / 10u) return 0;
+        magnitude = magnitude * 10u + digit;
+        (*input)++;
+    } while (**input >= '0' && **input <= '9');
+
+    if (negative) {
+        *value = magnitude == 2147483648u ? (-2147483647 - 1) : -(int)magnitude;
+    } else {
+        *value = (int)magnitude;
+    }
+    return 1;
+}
+
+static int calc_evaluate(const char *input, int *result) {
+    int left, right;
+    char operation;
+    calc_skip_spaces(&input);
+    if (!calc_parse_integer(&input, &left)) return 1;
+
+    calc_skip_spaces(&input);
+    operation = *input++;
+    if (operation != '+' && operation != '-' && operation != '*' &&
+        operation != 'x' && operation != 'X' && operation != '/') return 1;
+
+    calc_skip_spaces(&input);
+    if (!calc_parse_integer(&input, &right)) return 1;
+    calc_skip_spaces(&input);
+    if (*input != '\0') return 1;
+
+    switch (operation) {
+        case '+':
+            if ((right > 0 && left > 2147483647 - right) ||
+                (right < 0 && left < (-2147483647 - 1) - right)) return 3;
+            *result = left + right;
+            break;
+        case '-':
+            if ((right < 0 && left > 2147483647 + right) ||
+                (right > 0 && left < (-2147483647 - 1) + right)) return 3;
+            *result = left - right;
+            break;
+        case '*':
+        case 'x':
+        case 'X':
+            if (left > 0) {
+                if ((right > 0 && left > 2147483647 / right) ||
+                    (right < 0 && right < (-2147483647 - 1) / left)) return 3;
+            } else if (left < 0) {
+                if ((right > 0 && left < (-2147483647 - 1) / right) ||
+                    (right < 0 && right < 2147483647 / left)) return 3;
+            }
+            *result = left * right;
+            break;
+        case '/':
+            if (right == 0) return 2;
+            if (left == (-2147483647 - 1) && right == -1) return 3;
+            *result = left / right;
+            break;
+    }
+    return 0;
+}
+
+int cmd_uname(const char *args) {
+    int s = 0, r = 0, v = 0, m = 0;
+    int i = 0;
+
+    while (args[i] != '\0') {
+        if (args[i] == ' ') { i++; continue; }
+
+        if (args[i] == '-') {
+            i++;
+            if (args[i] == '\0' || args[i] == ' ') {
+                print("Uso: uname [asrvm]\n", 0x0E);
+                return 1;
+            }
+        }
+
+        while (args[i] != '\0' && args[i] != ' ') {
+            switch (args[i]) {
+                case 'a': s = r = v = m = 1; break;
+                case 's': s = 1; break;
+                case 'r': r = 1; break;
+                case 'v': v = 1; break;
+                case 'm': m = 1; break;
+                default: {
+                    char bad[2] = { args[i], '\0' };
+                    print("uname: opcion invalida -- ", 0x0C);
+                    print(bad, 0x0C);
+                    print("\n", 0x0C);
+                    print("Uso: uname [asrvm]\n", 0x0E);
+                    return 1;
+                }
+            }
+            i++;
+        }
+    }
+
+    if (!(s || r || v || m)) s = 1;
+
+    int first = 1;
+    if (s) { print("1024OS", 0x0F); first = 0; }
+    if (r) { if (!first) print(" ", 0x0F); print(get_env_var("kernel"), 0x0F); first = 0; }
+    if (v) { if (!first) print(" ", 0x0F); print(get_env_var("version"), 0x0F); first = 0; }
+    if (m) { if (!first) print(" ", 0x0F); print("i386", 0x0F); first = 0; }
+    print("\n", 0x0F);
+    return 0;
+}
+
+int parse_and_execute_single(char *cmd_buf) {
+    trim(cmd_buf);
+    if (cmd_buf[0] == '\0') return 0;
+
+    char *eq = 0;
+    for (int i = 0; cmd_buf[i] != '\0'; i++) {
+        if (cmd_buf[i] == '=') {
+            eq = &cmd_buf[i];
+            break;
+        }
+    }
+
+    if (eq != 0) {
+        *eq = '\0';
+        char *var_name = cmd_buf;
+        char *var_val = eq + 1;
+        trim(var_name);
+        trim(var_val);
+        set_env_var(var_name, var_val);
+        return 0;
+    }
+
+    if (strcmp(cmd_buf, "help variables") == 0) {
+        print_variables_help();
+        return 0;
+    }
+    if (strcmp(cmd_buf, "help") == 0) {
+        print("Comandos para usar 1024OS:\n", 0x0A);
+        print("  calc 12 x 3       calcula enteros (+ - x /).\n", 0x0F);
+        print("  echo <mensaje>    muestra un mensaje.\n", 0x0F);
+        print("  clear             limpia la pantalla.\n", 0x0F);
+        print("  fetch             muestra informacion del sistema.\n", 0x0F);
+        print("  date              muestra fecha y hora del RTC.\n", 0x0F);
+        print("  settime HH:MM:SS  ajusta la hora (formato 24 h).\n", 0x0F);
+        print("  ls [ruta]         lista un directorio ISO9660.\n", 0x0F);
+        print("  cd <ruta>         cambia directorio; pwd muestra la ruta.\n", 0x0F);
+        print("  cat <ruta>        muestra un archivo de texto de la ISO.\n", 0x0F);
+        print("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F);
+        print("  whoami / credits  muestra usuario y creditos.\n", 0x0F);
+        print("Comandos de diagnostico:\n", 0x0E);
+        print("  memtest / heaptest / irqtest\n", 0x0F);
+        print("  faulttest         provoca una excepcion fatal.\n", 0x0C);
+        print("  beep / reboot / poweroff\n", 0x0F);
+        print("  help variables    lista variables de entorno.\n", 0x0F);
+        print("Flecha arriba/abajo: historial de comandos.\n", 0x0F);
+        print("Ejemplo: calc 20 / 4 (division entera; x multiplica).\n", 0x07);
+        return 0;
+    } 
+    else if (strcmp(cmd_buf, "clear") == 0) {
+        clear_screen();
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "pwd") == 0) {
+        char path[ISO9660_COMPONENT_SIZE];
+        if (!iso9660_get_current_path(path, sizeof(path))) {
+            print("pwd: ISO9660 no disponible o ruta demasiado larga.\n", 0x0C);
+            return 1;
+        }
+        print(path, 0x0F);
+        print("\n", 0x0F);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "cd") == 0) {
+        print("Uso: cd <directorio>\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "cd ", 3) == 0) {
+        int changed = iso9660_change_directory(&cmd_buf[3]);
+        if (changed <= 0) {
+            print("cd: directorio no encontrado o no se pudo leer.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "ls") == 0 || strncmp(cmd_buf, "ls ", 3) == 0) {
+        const char *path = cmd_buf[2] == ' ' ? &cmd_buf[3] : "";
+        int count = iso9660_list_directory(path, iso_print_entry, 0);
+        if (count < 0) {
+            print("ls: ruta no encontrada o directorio ilegible.\n", 0x0C);
+            return 1;
+        }
+        if (!count) print("El directorio esta vacio.\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "cat") == 0) {
+        print("Uso: cat <archivo>\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "cat ", 4) == 0) {
+        Iso9660Entry entry;
+        int found = iso9660_find_file(&cmd_buf[4], &entry);
+        if (found < 0) {
+            print("cat: error al resolver la ruta ISO9660.\n", 0x0C);
+            return 1;
+        }
+        if (!found) {
+            print("cat: archivo no encontrado.\n", 0x0C);
+            return 1;
+        }
+        if (entry.flags & 0x02) {
+            print("cat: la ruta indicada es un directorio.\n", 0x0C);
+            return 1;
+        }
+
+        unsigned char buffer[ISO9660_BLOCK_SIZE];
+        unsigned int offset = 0;
+        unsigned char last_character = '\n';
+        while (offset < entry.size) {
+            int amount = iso9660_read_file(&entry, offset, buffer, sizeof(buffer));
+            if (amount <= 0) {
+                print("cat: error al leer el archivo desde el CD.\n", 0x0C);
+                return 1;
+            }
+            for (int i = 0; i < amount; i++) {
+                iso_print_text_byte(buffer[i]);
+                last_character = buffer[i];
+            }
+            offset += (unsigned int)amount;
+        }
+        if (last_character != '\n') print("\n", 0x0F);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "date") == 0) {
+        char datetime[20];
+        get_datetime_string(datetime);
+        print(datetime, 0x0F);
+        print(" (RTC)\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "settime") == 0) {
+        print("Uso: settime HH:MM:SS (formato 24 horas)\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "settime ", 8) == 0) {
+        unsigned char hour, minute, second;
+        if (!parse_time_string(&cmd_buf[8], &hour, &minute, &second)) {
+            print("settime: hora invalida. Usa HH:MM:SS entre 00:00:00 y 23:59:59.\n", 0x0C);
+            return 1;
+        }
+
+        rtc_set_time(hour, minute, second);
+        char datetime[20];
+        get_datetime_string(datetime);
+        print("Hora RTC actualizada: ", 0x0A);
+        print(&datetime[11], 0x0A);
+        print("\n", 0x0F);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "beep") == 0) {
+        print("BEEP!\n", 0x0A);
+        beep(100);
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "calc", 4) == 0 &&
+             (cmd_buf[4] == '\0' || cmd_buf[4] == ' ')) {
+        if (cmd_buf[4] == '\0') {
+            print("Uso: calc <numero> <+|-|x|/> <numero>\n", 0x0E);
+            return 1;
+        }
+
+        int result;
+        int status = calc_evaluate(&cmd_buf[5], &result);
+        if (status == 1) {
+            print("Uso: calc <numero> <+|-|x|/> <numero>\n", 0x0E);
+            return 1;
+        }
+        if (status == 2) {
+            print("calc: no se puede dividir por cero.\n", 0x0C);
+            return 1;
+        }
+        if (status == 3) {
+            print("calc: el resultado excede el rango de 32 bits.\n", 0x0C);
+            return 1;
+        }
+
+        char result_text[12];
+        itoa(result, result_text);
+        print(result_text, 0x0A);
+        print("\n", 0x0F);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "memtest") == 0) {
+        unsigned int free_before = get_free_frame_count();
+        unsigned int frame = allocate_physical_frame();
+        if (!frame) {
+            print("memtest: no se pudo asignar una pagina fisica.\n", 0x0C);
+            return 1;
+        }
+
+        if (!free_physical_frame(frame) || get_free_frame_count() != free_before) {
+            print("memtest: fallo al liberar la pagina fisica.\n", 0x0C);
+            return 1;
+        }
+
+        print("memtest: asignacion y liberacion de pagina OK.\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "heaptest") == 0) {
+        unsigned int free_before = get_free_frame_count();
+        unsigned char *first = (unsigned char *)kmalloc(24);
+        unsigned char *second = (unsigned char *)kmalloc(48);
+        unsigned char *large = (unsigned char *)kmalloc(8192);
+        if (!first || !second || !large) {
+            if (first) kfree(first);
+            if (second) kfree(second);
+            if (large) kfree(large);
+            print("heaptest: no se pudo asignar memoria.\n", 0x0C);
+            return 1;
+        }
+
+        first[0] = 0xA5;
+        first[23] = 0x5A;
+        second[0] = 0x3C;
+        second[47] = 0xC3;
+        large[0] = 0x69;
+        large[8191] = 0x96;
+        int data_valid = first[0] == 0xA5 && first[23] == 0x5A &&
+                         second[0] == 0x3C && second[47] == 0xC3 &&
+                         large[0] == 0x69 && large[8191] == 0x96;
+        int first_freed = kfree(first);
+        int second_freed = kfree(second);
+        int large_freed = kfree(large);
+        if (!data_valid || !first_freed || !second_freed || !large_freed ||
+            get_free_frame_count() != free_before) {
+            print("heaptest: fallo de asignacion, datos o liberacion multi-pagina.\n", 0x0C);
+            return 1;
+        }
+
+        print("heaptest: bloques pequenos y asignacion multi-pagina OK.\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "irqtest") == 0) {
+        unsigned int start = pit_get_ticks();
+        pit_sleep_ms(100);
+        unsigned int elapsed = pit_get_ticks() - start;
+        if (elapsed < 5) {
+            print("irqtest: el PIT no genero suficientes interrupciones.\n", 0x0C);
+            return 1;
+        }
+        print("irqtest: IRQ0/PIT activo (", 0x0A);
+        char tick_count[12];
+        itoa((int)elapsed, tick_count);
+        print(tick_count, 0x0A);
+        print(" ticks en 100 ms).\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "faulttest") == 0) {
+        print("faulttest: provocando division por cero; el kernel se detendra.\n", 0x0C);
+        asm volatile (
+            "xorl %%edx, %%edx\n\t"
+            "movl $1, %%eax\n\t"
+            "xorl %%ecx, %%ecx\n\t"
+            "divl %%ecx"
+            :
+            :
+            : "eax", "ecx", "edx"
+        );
+        return 1;
+    }
+    else if (strcmp(cmd_buf, "reboot") == 0) {
+        outb(0x64, 0xFE);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "poweroff") == 0) {
+        print("Apagando 1024OS...\n", 0x0C);
+        outw(0x604, 0x2000);
+        outw(0x4004, 0x3400);
+        outw(0xB004, 0x2000);
+        outb(0x501, 0x31);
+        outw(0x8900, 0x8900);
+        print("Sistema en estado halt\n", 0x0C);
+        halt();
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "fetch") == 0) {
+        char cpu_name[50];
+        get_cpu_name(cpu_name);
+
+        char uptime[20];
+        get_uptime_string(uptime);
+
+        char ram_used_str[10], ram_total_str[10];
+        if (has_usable_memory_info()) {
+            itoa(get_used_ram_mb(), ram_used_str);
+            itoa(get_usable_ram_mb(), ram_total_str);
+        }
+
+        print(" _    ___   ____   _  _   \n", 0x0B);
+        print("/ |  / _ \\ |___ \\ | || |  \n", 0x0B);
+        print("| | | | | |  __) || || |_ \n", 0x0B);
+        print("| | | |_| | / __/ |__   _|\n", 0x0B);
+        print("|_|  \\___/ |_____|   |_|  \n", 0x0B);
+        print("--------------------------------------\n", 0x07);
+        print("OS:            1024OS v", 0x0F); print(get_env_var("version"), 0x0F); print("\n", 0x0F);
+        print("Kernel:        1024 ", 0x0F); print(get_env_var("kernel"), 0x0F); print("\n", 0x0F);
+        print("Uptime:        ", 0x0F); print(uptime, 0x0F); print("\n", 0x0F);
+        print("CPU:           ", 0x0F); print(cpu_name, 0x0F); print("\n", 0x0F);
+        print("iGPU/GPU:      Generic VGA Compatible Adapter\n", 0x0F);
+        print("RAM:           ", 0x0F);
+        if (has_usable_memory_info()) {
+            print(ram_used_str, 0x0F); print(" MiB / ", 0x0F);
+            print(ram_total_str, 0x0F); print(" MiB\n", 0x0F);
+        } else {
+            print(" desconocida (sin mapa Multiboot)\n", 0x0C);
+        }
+        print("Pantalla:      VGA Text Mode\n", 0x0F);
+        print("Arch:          i386 (x86)\n", 0x0F);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "credits") == 0) {
+        print("Hecho principalmente por: Andresqwq\n", 0x0B);
+	    print("Con ayuda de: ElmichiYT\n", 0x0B);
+        beep(50);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "whoami") == 0) {
+        print("root\n", 0x0F);
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "echo ", 5) == 0) {
+        print(&cmd_buf[5], 0x07);
+        print("\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "echo") == 0) {
+        print("Uso: echo <mensaje>\n", 0x0E);
+        return 1;
+    }
+    else if (strcmp(cmd_buf, "uname") == 0) {
+        return cmd_uname("");
+    }
+    else if (strncmp(cmd_buf, "uname ", 6) == 0) {
+        return cmd_uname(&cmd_buf[6]);
+    }
+
+    print("Comando desconocido: ", 0x0C);
+    print(cmd_buf, 0x0C);
+    print("\n", 0x0C);
+    return 1;
+}
+
+void execute_command() {
+    command_buffer[buffer_idx] = '\0';
+    command_history_record(command_buffer);
+    print("\n", 0x07);
+
+    if (buffer_idx > 0) {
+        char expanded_buffer[256];
+        expand_variables(command_buffer, expanded_buffer);
+
+        char current_cmd[128];
+        int c_idx = 0;
+        int i = 0;
+
+        while (expanded_buffer[i] != '\0') {
+            if (expanded_buffer[i] == ';') {
+                current_cmd[c_idx] = '\0';
+                last_exit_status = parse_and_execute_single(current_cmd);
+                c_idx = 0;
+                i++;
+            }
+            else if (expanded_buffer[i] == '&' && expanded_buffer[i+1] == '&') {
+                current_cmd[c_idx] = '\0';
+                last_exit_status = parse_and_execute_single(current_cmd);
+                c_idx = 0;
+                i += 2;
+                if (last_exit_status != 0) break;
+            }
+            else if (expanded_buffer[i] == '|' && expanded_buffer[i+1] == '|') {
+                current_cmd[c_idx] = '\0';
+                last_exit_status = parse_and_execute_single(current_cmd);
+                c_idx = 0;
+                i += 2;
+                if (last_exit_status == 0) break;
+            }
+            else {
+                current_cmd[c_idx++] = expanded_buffer[i++];
+            }
+        }
+
+        if (c_idx > 0) {
+            current_cmd[c_idx] = '\0';
+            last_exit_status = parse_and_execute_single(current_cmd);
+        }
+    }
+
+    if (strcmp(command_buffer, "clear") != 0) {
+        print("-> ", 0x07);
+    }
+    buffer_idx = 0;
+    command_buffer[0] = '\0';
+}
+

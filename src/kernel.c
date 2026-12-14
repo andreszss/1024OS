@@ -7,6 +7,8 @@
 #include <sys/keyboard.h>
 #include <sys/iso9660.h>
 #include <sys/interrupts.h>
+#include <sys/memory.h>
+#include <sys/serial.h>
 #include <sys/line_editor.h>
 #include <sys/commands.h>
 

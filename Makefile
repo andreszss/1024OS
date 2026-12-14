@@ -5,15 +5,22 @@ QEMU = qemu-system-x86_64
 QEMU_MEMORY = 16M
 QEMU_SERIAL = stdio
 
+CC = gcc
+CFLAGS = -m32 -ffreestanding -fno-pic -fno-stack-protector -Wall -Wextra -Isrc
+
+SYS_SRCS = $(wildcard src/sys/*.c)
+SYS_OBJS = $(SYS_SRCS:.c=.o)
+OBJS = src/boot.o src/interrupts.o src/kernel.o $(SYS_OBJS)
+
 ifeq ($(OS),Windows_NT)
 define LINK_KERNEL
-	ld -m i386pe -T src/linker.ld src/boot.o src/interrupts.o src/kernel.o -o temp.elf
+	ld -m i386pe -T src/linker.ld $(OBJS) -o temp.elf
 	objcopy -O elf32-i386 temp.elf $(KERNEL)
 	rm -f temp.elf
 endef
 else
 define LINK_KERNEL
-	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld src/boot.o src/interrupts.o src/kernel.o -o $(KERNEL)
+	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld $(OBJS) -o $(KERNEL)
 endef
 endif
 
@@ -32,20 +39,20 @@ src/boot.o: src/boot.asm
 src/interrupts.o: src/interrupts.asm
 	nasm -f elf32 src/interrupts.asm -o src/interrupts.o
 
-src/kernel.o: src/kernel.c
-	gcc -m32 -ffreestanding -fno-pic -fno-stack-protector -Isrc -c src/kernel.c -o src/kernel.o
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
 
-$(KERNEL): src/boot.o src/interrupts.o src/kernel.o
+$(KERNEL): $(OBJS)
 	$(call LINK_KERNEL)
 	mkdir -p $(ISO_DIR)
 	mv $(KERNEL) $(ISO_DIR)/
-	rm -f src/*.o
+	rm -f src/*.o src/sys/*.o
 
 $(ISO): $(KERNEL)
 	rm -f $(ISO)
 	xorriso -as mkisofs -o $(ISO) -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table $(ISO_DIR)
 
 clean:
-	rm -f src/*.o temp.elf $(ISO) $(ISO_DIR)/$(KERNEL)
+	rm -f src/*.o src/sys/*.o temp.elf $(ISO) $(ISO_DIR)/$(KERNEL)
 
 .PHONY: all run debug clean
