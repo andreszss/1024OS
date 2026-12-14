@@ -16,6 +16,8 @@
 #include <sys/serial.h>
 #include <sys/syscall.h>
 #include <sys/task.h>
+#include <sys/vfs.h>
+#include <sys/vga.h>
 #include <sys/sysrecurses.h>
 
 int last_exit_status = 0;
@@ -318,30 +320,32 @@ int parse_and_execute_single(char *cmd_buf) {
         print_variables_help();
         return 0;
     }
+    if (strcmp(cmd_buf, "help debug") == 0) {
+        print("Comandos de depuracion:\n", 0x0E);
+        print("  memtest / heaptest / irqtest\n", 0x0F);
+        print("  syscalltest / ring3test / elftest\n", 0x0F);
+        print("  vgatest / vgademo / diskinfo\n", 0x0F);
+        print("  dmesg / log / faulttest\n", 0x0F);
+        return 0;
+    }
     if (strcmp(cmd_buf, "help") == 0) {
         int lines = 0;
         if (pager_print_line("Sistema y shell:\n", 0x0A, &lines)) return 0;
         if (pager_print_line("  clear / Ctrl+L    limpia la pantalla.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  history           muestra el historial de comandos.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  dmesg / log       muestra el log del kernel.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  ps / spawn / kill gestiona tareas del kernel.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  fetch             muestra informacion del sistema.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  whoami / credits  muestra usuario y creditos.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  lsblk             lista dispositivos de bloques.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  loadkeys <us|es>  cambia distribucion de teclado.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  fetch / uname / whoami / credits\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  help variables    lista variables de entorno.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("Utilidades y reloj:\n", 0x0A, &lines)) return 0;
-        if (pager_print_line("  echo <mensaje>    muestra un mensaje.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  calc 12 x 3       calcula enteros (+ - x /).\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  date / settime    muestra o ajusta la hora RTC (HH:MM:SS).\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  beep / reboot / poweroff\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("ISO9660 (solo lectura):\n", 0x0B, &lines)) return 0;
-        if (pager_print_line("  ls [ruta] / cd / pwd\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  cat / less / head / wc / hexdump <archivo>\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("RAMFS (en memoria):\n", 0x0B, &lines)) return 0;
-        if (pager_print_line("  ramls / touch / mkdir / rm <nombre>\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  write <archivo> <texto> / ramcat <archivo>\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("Diagnostico:\n", 0x0E, &lines)) return 0;
-        if (pager_print_line("  memtest / heaptest / irqtest / syscalltest / faulttest\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  echo / calc / date / settime / beep\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  reboot / poweroff\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("Archivos (ISO9660 y /ram):\n", 0x0B, &lines)) return 0;
+        if (pager_print_line("  ls [ruta] / cd / pwd / cat <archivo>\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  less / head / wc / hexdump <archivo>\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  touch / mkdir / write / rm (en /ram)\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("Pipes y redireccion: cmd | less|head|wc , cmd > archivo\n", 0x07, &lines)) return 0;
         if (pager_print_line("Atajos: Tab (autocompletar), Flechas, Home/End, Del.\n", 0x07, &lines)) return 0;
         return 0;
     } 
@@ -637,6 +641,61 @@ int parse_and_execute_single(char *cmd_buf) {
         print("\n", 0x07);
         return 0;
     }
+    else if (strcmp(cmd_buf, "loadkeys") == 0) {
+        print("Distribucion actual: ", 0x07);
+        print(keyboard_get_layout(), 0x0F);
+        print(" (uso: loadkeys <us|es>)\n", 0x07);
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "loadkeys ", 9) == 0) {
+        if (keyboard_set_layout(cmd_buf + 9) != 0) {
+            print("loadkeys: distribucion soportada: us, es\n", 0x0C);
+            return 1;
+        }
+        print("Teclado cambiado a: ", 0x0A);
+        print(keyboard_get_layout(), 0x0F);
+        print("\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "lsblk") == 0) {
+        print("NAME   TYPE   FSTYPE   MOUNT/STATUS\n", 0x0B);
+        print("ata0   disk   raw      ", 0x0F);
+        print(ata_is_present() ? "present (PIO 512B)\n" : "not detected\n", ata_is_present() ? 0x0A : 0x0E);
+        print("cd0    rom    iso9660  ", 0x0F);
+        print(iso9660_is_ready() ? "/ (ro)\n" : "no media\n", iso9660_is_ready() ? 0x0A : 0x0E);
+        print("ram0   ramfs  ramfs    /ram (rw)\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "vgademo") == 0) {
+        vga_enter_mode13h();
+        for (int y = 0; y < VGA_HEIGHT; y++) {
+            for (int x = 0; x < VGA_WIDTH; x++) {
+                unsigned char c = (unsigned char)(((x >> 3) + (y >> 3)) & 0xFF);
+                vga_put_pixel(x, y, c);
+            }
+        }
+        vga_fill_rect(80, 60, 160, 80, 0);
+        vga_fill_rect(84, 64, 152, 72, 15);
+        for (int i = 0; i < 16; i++) {
+            vga_fill_rect(90 + i * 9, 80, 8, 40, (unsigned char)i);
+        }
+        pager_wait_key();
+        vga_exit_to_text();
+        print("VGA Mode 13h (320x200x256) verificado.\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "vgatest") == 0) {
+        vga_enter_mode13h();
+        vga_clear(1); /* blue */
+        vga_fill_rect(40, 30, 240, 140, 15); /* white box */
+        vga_fill_rect(60, 50, 90, 40, 4);   /* red */
+        vga_fill_rect(170, 50, 90, 40, 2);  /* green */
+        vga_fill_rect(60, 110, 200, 40, 14); /* yellow */
+        pager_wait_key();
+        vga_exit_to_text();
+        print("Modo texto restaurado.\n", 0x0A);
+        return 0;
+    }
     else if (strcmp(cmd_buf, "clear") == 0) {
         clear_screen();
         return 0;
@@ -665,19 +724,16 @@ int parse_and_execute_single(char *cmd_buf) {
     }
     else if (strcmp(cmd_buf, "ls") == 0 || strncmp(cmd_buf, "ls ", 3) == 0) {
         const char *path = cmd_buf[2] == ' ' ? &cmd_buf[3] : "";
-        int count = iso9660_list_directory(path, iso_print_entry, 0);
-        if (count < 0) {
-            print("ls: ruta no encontrada o directorio ilegible.\n", 0x0C);
-            return 1;
-        }
-        if (!count) print("El directorio esta vacio.\n", 0x07);
-        return 0;
+        return vfs_ls(path) == 0 ? 0 : 1;
     }
     else if (strcmp(cmd_buf, "cat") == 0) {
         print("Uso: cat <archivo>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "cat ", 4) == 0) {
+        if (vfs_is_ram_path(&cmd_buf[4], 0)) {
+            return vfs_cat(&cmd_buf[4]) == 0 ? 0 : 1;
+        }
         Iso9660Entry entry;
         int found = iso9660_find_file(&cmd_buf[4], &entry);
         if (found < 0) {

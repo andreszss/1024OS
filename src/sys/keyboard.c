@@ -27,6 +27,24 @@ int keyboard_queue_has_data(void) {
     return keyboard_queue_tail != keyboard_queue_head;
 }
 
+static int keyboard_layout_es = 0;
+
+int keyboard_set_layout(const char *layout) {
+    if (layout[0] == 'e' && layout[1] == 's' && layout[2] == '\0') {
+        keyboard_layout_es = 1;
+        return 0;
+    }
+    if (layout[0] == 'u' && layout[1] == 's' && layout[2] == '\0') {
+        keyboard_layout_es = 0;
+        return 0;
+    }
+    return -1;
+}
+
+const char *keyboard_get_layout(void) {
+    return keyboard_layout_es ? "es" : "us";
+}
+
 char get_ascii(unsigned char sc, int shift) {
     static char map_normal[128] = {
         0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 0, 0,
@@ -45,6 +63,12 @@ char get_ascii(unsigned char sc, int shift) {
     };
 
     if (sc == 0x39) return ' ';
+    if (keyboard_layout_es) {
+        if (sc == 0x27) return shift ? 'N' : 'n'; /* ñ/Ñ approximated in ASCII */
+        if (sc == 0x35) return shift ? '_' : '-';
+        if (sc == 0x0C) return shift ? '?' : '\'';
+        if (sc == 0x0D) return shift ? '!' : '=';
+    }
     if (sc < 128) {
         return shift ? map_shift[sc] : map_normal[sc];
     }
