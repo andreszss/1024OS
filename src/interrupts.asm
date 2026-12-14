@@ -3,6 +3,7 @@ bits 32
 section .text
 global irq0_stub
 global irq1_stub
+global syscall_stub
 global interrupt_halt_stub
 global isr0
 global isr1
@@ -38,6 +39,7 @@ global isr30
 global isr31
 extern pit_irq_handler
 extern keyboard_irq_handler
+extern syscall_handler
 extern exception_handler
 
 %macro ISR_NOERR 1
@@ -96,7 +98,9 @@ exception_common:
 irq0_stub:
     pusha
     cld
+    push esp
     call pit_irq_handler
+    mov esp, eax
     popa
     iretd
 
@@ -105,6 +109,14 @@ irq1_stub:
     cld
     call keyboard_irq_handler
     popa
+    iretd
+
+syscall_stub:
+    push ecx
+    push ebx
+    push eax
+    call syscall_handler
+    add esp, 12
     iretd
 
 interrupt_halt_stub:

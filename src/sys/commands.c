@@ -8,8 +8,10 @@
 #include <sys/iso9660.h>
 #include <sys/line_editor.h>
 #include <sys/cpu.h>
+#include <sys/keyboard.h>
 #include <sys/ramfs.h>
 #include <sys/serial.h>
+#include <sys/syscall.h>
 #include <sys/task.h>
 #include <sys/sysrecurses.h>
 
@@ -116,6 +118,31 @@ static int calc_evaluate(const char *input, int *result) {
     return 0;
 }
 
+static int pager_wait_key(void) {
+    while (1) {
+        unsigned char sc;
+        if (keyboard_queue_pop(&sc)) {
+            if (sc & 0x80) continue;
+            if (sc == 0x10) return 1; /* 'q' */
+            if (sc == 0x1C || sc == 0x39) return 0; /* Enter or Space */
+        }
+        asm volatile("sti; hlt" ::: "memory");
+    }
+}
+
+static int pager_print_line(const char *text, unsigned char color, int *lines) {
+    print(text, color);
+    (*lines)++;
+    if (*lines >= 21) {
+        print("-- Mas (Espacio/Enter: seguir, q: salir) --", 0x0E);
+        int quit = pager_wait_key();
+        print("\n", 0x07);
+        *lines = 0;
+        if (quit) return 1;
+    }
+    return 0;
+}
+
 int cmd_uname(const char *args) {
     int s = 0, r = 0, v = 0, m = 0;
     int i = 0;
@@ -189,29 +216,30 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     if (strcmp(cmd_buf, "help") == 0) {
-        print("Sistema y shell:\n", 0x0A);
-        print("  clear / Ctrl+L    limpia la pantalla.\n", 0x0F);
-        print("  history           muestra el historial de comandos.\n", 0x0F);
-        print("  dmesg / log       muestra el log del kernel.\n", 0x0F);
-        print("  ps                lista las tareas del kernel.\n", 0x0F);
-        print("  fetch             muestra informacion del sistema.\n", 0x0F);
-        print("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F);
-        print("  whoami / credits  muestra usuario y creditos.\n", 0x0F);
-        print("  help variables    lista variables de entorno.\n", 0x0F);
-        print("Utilidades y reloj:\n", 0x0A);
-        print("  echo <mensaje>    muestra un mensaje.\n", 0x0F);
-        print("  calc 12 x 3       calcula enteros (+ - x /).\n", 0x0F);
-        print("  date / settime    muestra o ajusta la hora RTC (HH:MM:SS).\n", 0x0F);
-        print("  beep / reboot / poweroff\n", 0x0F);
-        print("ISO9660 (solo lectura):\n", 0x0B);
-        print("  ls [ruta] / cd / pwd\n", 0x0F);
-        print("  cat / head / wc / hexdump <archivo>\n", 0x0F);
-        print("RAMFS (en memoria):\n", 0x0B);
-        print("  ramls / touch / mkdir / rm <nombre>\n", 0x0F);
-        print("  write <archivo> <texto> / ramcat <archivo>\n", 0x0F);
-        print("Diagnostico:\n", 0x0E);
-        print("  memtest / heaptest / irqtest / faulttest\n", 0x0F);
-        print("Atajos: Tab (autocompletar), Flechas, Home/End, Del.\n", 0x07);
+        int lines = 0;
+        if (pager_print_line("Sistema y shell:\n", 0x0A, &lines)) return 0;
+        if (pager_print_line("  clear / Ctrl+L    limpia la pantalla.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  history           muestra el historial de comandos.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  dmesg / log       muestra el log del kernel.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  ps / spawn / kill gestiona tareas del kernel.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  fetch             muestra informacion del sistema.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  whoami / credits  muestra usuario y creditos.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  help variables    lista variables de entorno.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("Utilidades y reloj:\n", 0x0A, &lines)) return 0;
+        if (pager_print_line("  echo <mensaje>    muestra un mensaje.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  calc 12 x 3       calcula enteros (+ - x /).\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  date / settime    muestra o ajusta la hora RTC (HH:MM:SS).\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  beep / reboot / poweroff\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("ISO9660 (solo lectura):\n", 0x0B, &lines)) return 0;
+        if (pager_print_line("  ls [ruta] / cd / pwd\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  cat / less / head / wc / hexdump <archivo>\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("RAMFS (en memoria):\n", 0x0B, &lines)) return 0;
+        if (pager_print_line("  ramls / touch / mkdir / rm <nombre>\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  write <archivo> <texto> / ramcat <archivo>\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("Diagnostico:\n", 0x0E, &lines)) return 0;
+        if (pager_print_line("  memtest / heaptest / irqtest / syscalltest / faulttest\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("Atajos: Tab (autocompletar), Flechas, Home/End, Del.\n", 0x07, &lines)) return 0;
         return 0;
     } 
     else if (strcmp(cmd_buf, "dmesg") == 0 || strcmp(cmd_buf, "log") == 0) {
@@ -221,6 +249,43 @@ int parse_and_execute_single(char *cmd_buf) {
     else if (strcmp(cmd_buf, "history") == 0) {
         command_history_print();
         return 0;
+    }
+    else if (strcmp(cmd_buf, "less") == 0) {
+        print("Uso: less <archivo>\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "less ", 5) == 0) {
+        Iso9660Entry entry;
+        if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 5, &entry) <= 0 || (entry.flags & 0x02)) {
+            print("less: archivo no encontrado.\n", 0x0C);
+            return 1;
+        }
+        unsigned char buf[512];
+        unsigned int offset = 0;
+        int lines = 0;
+        while (offset < entry.size) {
+            int bytes = iso9660_read_file(&entry, offset, buf, sizeof(buf));
+            if (bytes <= 0) break;
+            for (int i = 0; i < bytes; i++) {
+                put_char((char)buf[i], 0x0F);
+                if (buf[i] == '\n') {
+                    lines++;
+                    if (lines >= 21) {
+                        print("-- Mas (Espacio/Enter: seguir, q: salir) --", 0x0E);
+                        int quit = pager_wait_key();
+                        print("\n", 0x07);
+                        lines = 0;
+                        if (quit) return 0;
+                    }
+                }
+            }
+            offset += (unsigned int)bytes;
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "head") == 0) {
+        print("Uso: head <archivo>\n", 0x0E);
+        return 1;
     }
     else if (strncmp(cmd_buf, "head ", 5) == 0) {
         Iso9660Entry entry;
@@ -237,6 +302,10 @@ int parse_and_execute_single(char *cmd_buf) {
         }
         if (bytes > 0 && buf[bytes - 1] != '\n') print("\n", 0x07);
         return 0;
+    }
+    else if (strcmp(cmd_buf, "wc") == 0) {
+        print("Uso: wc <archivo>\n", 0x0E);
+        return 1;
     }
     else if (strncmp(cmd_buf, "wc ", 3) == 0) {
         Iso9660Entry entry;
@@ -268,6 +337,10 @@ int parse_and_execute_single(char *cmd_buf) {
         itoa((int)entry.size, num); print(num, 0x0F); print(" bytes\n", 0x07);
         return 0;
     }
+    else if (strcmp(cmd_buf, "hexdump") == 0) {
+        print("Uso: hexdump <archivo>\n", 0x0E);
+        return 1;
+    }
     else if (strncmp(cmd_buf, "hexdump ", 8) == 0) {
         static const char hex[] = "0123456789ABCDEF";
         Iso9660Entry entry;
@@ -296,6 +369,10 @@ int parse_and_execute_single(char *cmd_buf) {
         ramfs_ls();
         return 0;
     }
+    else if (strcmp(cmd_buf, "touch") == 0) {
+        print("Uso: touch <archivo>\n", 0x0E);
+        return 1;
+    }
     else if (strncmp(cmd_buf, "touch ", 6) == 0) {
         if (ramfs_touch(cmd_buf + 6) != 0) {
             print("touch: no se pudo crear archivo.\n", 0x0C);
@@ -303,12 +380,20 @@ int parse_and_execute_single(char *cmd_buf) {
         }
         return 0;
     }
+    else if (strcmp(cmd_buf, "mkdir") == 0) {
+        print("Uso: mkdir <directorio>\n", 0x0E);
+        return 1;
+    }
     else if (strncmp(cmd_buf, "mkdir ", 6) == 0) {
         if (ramfs_mkdir(cmd_buf + 6) != 0) {
             print("mkdir: no se pudo crear directorio.\n", 0x0C);
             return 1;
         }
         return 0;
+    }
+    else if (strcmp(cmd_buf, "write") == 0) {
+        print("Uso: write <archivo> <texto>\n", 0x0E);
+        return 1;
     }
     else if (strncmp(cmd_buf, "write ", 6) == 0) {
         char *arg = cmd_buf + 6;
@@ -325,12 +410,20 @@ int parse_and_execute_single(char *cmd_buf) {
         }
         return 0;
     }
+    else if (strcmp(cmd_buf, "ramcat") == 0) {
+        print("Uso: ramcat <archivo>\n", 0x0E);
+        return 1;
+    }
     else if (strncmp(cmd_buf, "ramcat ", 7) == 0) {
         if (ramfs_read(cmd_buf + 7) != 0) {
             print("ramcat: archivo no encontrado.\n", 0x0C);
             return 1;
         }
         return 0;
+    }
+    else if (strcmp(cmd_buf, "rm") == 0) {
+        print("Uso: rm <nombre>\n", 0x0E);
+        return 1;
     }
     else if (strncmp(cmd_buf, "rm ", 3) == 0) {
         if (ramfs_rm(cmd_buf + 3) != 0) {
@@ -341,6 +434,52 @@ int parse_and_execute_single(char *cmd_buf) {
     }
     else if (strcmp(cmd_buf, "ps") == 0) {
         task_list();
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "spawn") == 0) {
+        int pid = task_spawn("worker", task_demo_worker);
+        if (pid < 0) {
+            print("spawn: no hay slots libres.\n", 0x0C);
+            return 1;
+        }
+        char num[12];
+        itoa(pid, num);
+        print("Tarea iniciada con PID ", 0x0A);
+        print(num, 0x0F);
+        print("\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "kill") == 0) {
+        print("Uso: kill <pid>\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "kill ", 5) == 0) {
+        const char *p = cmd_buf + 5;
+        int pid = 0;
+        if (*p < '0' || *p > '9') {
+            print("Uso: kill <pid>\n", 0x0E);
+            return 1;
+        }
+        while (*p >= '0' && *p <= '9') {
+            pid = pid * 10 + (*p - '0');
+            p++;
+        }
+        if (task_kill(pid) != 0) {
+            print("kill: PID no encontrado o protegido.\n", 0x0C);
+            return 1;
+        }
+        print("Tarea terminada.\n", 0x0A);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "syscalltest") == 0) {
+        const char *msg = "Syscall SYS_WRITE OK! PID=";
+        int pid = -1;
+        asm volatile("int $0x80" : : "a"(SYS_WRITE), "b"(msg), "c"(0x0A));
+        asm volatile("int $0x80" : "=a"(pid) : "a"(SYS_GETPID));
+        char num[12];
+        itoa(pid, num);
+        print(num, 0x0F);
+        print("\n", 0x07);
         return 0;
     }
     else if (strcmp(cmd_buf, "clear") == 0) {

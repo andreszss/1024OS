@@ -4,6 +4,7 @@
 #include <sys/functions.h>
 #include <sys/hardware.h>
 #include <sys/serial.h>
+#include <sys/task.h>
 #include <sys/serial.h>
 
 #define IRQ0_VECTOR 32
@@ -29,6 +30,7 @@ static volatile unsigned int pit_ticks;
 
 extern void irq0_stub(void) asm("irq0_stub");
 extern void irq1_stub(void) asm("irq1_stub");
+extern void syscall_stub(void) asm("syscall_stub");
 extern void interrupt_halt_stub(void) asm("interrupt_halt_stub");
 extern void isr0(void) asm("isr0");
 extern void isr1(void) asm("isr1");
@@ -123,6 +125,7 @@ void interrupts_initialize(void) {
     }
     set_idt_gate(IRQ0_VECTOR, irq0_stub, code_selector);
     set_idt_gate(IRQ1_VECTOR, irq1_stub, code_selector);
+    set_idt_gate(0x80, syscall_stub, code_selector);
 
     interrupt_idtr.limit = sizeof(interrupt_idt) - 1;
     interrupt_idtr.base = (unsigned int)(unsigned long)interrupt_idt;
@@ -133,10 +136,11 @@ void interrupts_initialize(void) {
     keyboard_queue_initialize();
 }
 
-void pit_irq_handler(void) asm("pit_irq_handler");
-void pit_irq_handler(void) {
+unsigned int pit_irq_handler(unsigned int current_esp) asm("pit_irq_handler");
+unsigned int pit_irq_handler(unsigned int current_esp) {
     pit_ticks++;
     outb(0x20, 0x20);
+    return task_schedule(current_esp);
 }
 
 void keyboard_irq_handler(void) asm("keyboard_irq_handler");

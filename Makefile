@@ -53,6 +53,11 @@ $(ISO): $(KERNEL)
 	xorriso -as mkisofs -o $(ISO) -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table $(ISO_DIR)
 
 clean:
-	rm -f src/*.o src/sys/*.o temp.elf $(ISO) $(ISO_DIR)/$(KERNEL)
+	rm -f src/*.o src/sys/*.o temp.elf $(ISO) $(ISO_DIR)/$(KERNEL) test_host
 
-.PHONY: all run debug clean
+test: tests/test_host.c src/sys/ramfs.c
+	gcc -Wall -Wextra -Isrc tests/test_host.c -o test_host
+	./test_host
+	rm -f test_host
+
+.PHONY: all run debug clean test
