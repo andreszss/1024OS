@@ -8,13 +8,17 @@
 #include <sys/iso9660.h>
 #include <sys/interrupts.h>
 #include <sys/memory.h>
+#include <sys/paging.h>
+#include <sys/ramfs.h>
 #include <sys/serial.h>
+#include <sys/task.h>
 #include <sys/line_editor.h>
 #include <sys/commands.h>
 
 void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) asm("kernel_main");
 
 static int keyboard_extended_scancode;
+static int ctrl_pressed;
 
 static void process_scancode(unsigned char scancode) {
     if (scancode == 0xE0) {
@@ -27,6 +31,11 @@ static void process_scancode(unsigned char scancode) {
         if (scancode & 0x80) return;
         if (scancode == 0x48) command_history_previous();
         else if (scancode == 0x50) command_history_next();
+        else if (scancode == 0x4B) line_editor_move_left();
+        else if (scancode == 0x4D) line_editor_move_right();
+        else if (scancode == 0x47) line_editor_move_home();
+        else if (scancode == 0x4F) line_editor_move_end();
+        else if (scancode == 0x53) line_editor_delete();
         return;
     }
 
@@ -34,33 +43,24 @@ static void process_scancode(unsigned char scancode) {
         shift_pressed = 1;
     } else if (scancode == 0xAA || scancode == 0xB6) {
         shift_pressed = 0;
+    } else if (scancode == 0x1D) {
+        ctrl_pressed = 1;
+    } else if (scancode == 0x9D) {
+        ctrl_pressed = 0;
     } else if (!(scancode & 0x80)) {
-        if (scancode == 0x1C) {
+        if (ctrl_pressed && scancode == 0x26) {
+            line_editor_clear_screen();
+        } else if (scancode == 0x0F) {
+            line_editor_autocomplete();
+        } else if (scancode == 0x1C) {
             execute_command();
+            line_editor_reset();
         } else if (scancode == 0x0E) {
-            if (buffer_idx > 0) {
-                command_history_cancel_navigation();
-                buffer_idx--;
-                if (term_x == 0) {
-                    if (term_y > 0) {
-                        term_y--;
-                        term_x = 79;
-                    }
-                } else {
-                    term_x--;
-                }
-                unsigned int cell = (unsigned int)(term_y * 80 + term_x) * 2;
-                video_memory[cell] = ' ';
-                video_memory[cell + 1] = 0x07;
-                update_cursor();
-            }
+            line_editor_backspace();
         } else {
             char character = get_ascii(scancode, shift_pressed);
-            if (character && buffer_idx < sizeof(command_buffer) - 1) {
-                command_history_cancel_navigation();
-                command_buffer[buffer_idx++] = character;
-                command_buffer[buffer_idx] = '\0';
-                put_char(character, 0x0F);
+            if (character) {
+                line_editor_insert_char(character);
             }
         }
     }
@@ -68,9 +68,14 @@ static void process_scancode(unsigned char scancode) {
 
 void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     memory_init(multiboot_magic, multiboot_info);
+    paging_init();
+    ramfs_init();
+    task_init();
     init_env_variables();
     serial_initialize();
+    klog_write("[boot] serial COM1 initialized\n");
     uptime_init();
+    klog_write("[boot] RTC uptime initialized\n");
     beep(200);
     clear_screen();
     
@@ -92,10 +97,13 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     print("init: pantalla limpiada\n", 0x0F);
     print("Bienvenido a ", 0x0F); print("1024OS", 0x0A); print("!\n", 0x0F);
     interrupts_initialize();
+    klog_write("[boot] IDT/PIC interrupts initialized\n");
     if (iso9660_initialize()) {
         print("init: ISO9660 listo (solo lectura)\n", 0x0A);
+        klog_write("[boot] ISO9660 ready (read-only)\n");
     } else {
         print("init: CD-ROM ISO9660 no disponible\n", 0x0E);
+        klog_write("[boot] ISO9660 not available\n");
     }
     print("-> ", 0x07);
     asm volatile ("sti");

@@ -1,7 +1,13 @@
 #include <sys/serial.h>
 #include <sys/cpu.h>
+#include <sys/functions.h>
+
+#define KLOG_BUFFER_SIZE 4096
 
 static int serial_ready;
+static char klog_buffer[KLOG_BUFFER_SIZE];
+static unsigned int klog_head;
+static unsigned int klog_count;
 
 void serial_initialize(void) {
     serial_ready = 0;
@@ -36,5 +42,30 @@ void serial_write_hex(unsigned int value) {
     serial_write_string("0x");
     for (int shift = 28; shift >= 0; shift -= 4) {
         serial_write_char(digits[(value >> shift) & 0x0F]);
+    }
+}
+
+void klog_write(const char *text) {
+    while (*text) {
+        char c = *text++;
+        klog_buffer[klog_head] = c;
+        klog_head = (klog_head + 1) % KLOG_BUFFER_SIZE;
+        if (klog_count < KLOG_BUFFER_SIZE) {
+            klog_count++;
+        }
+        serial_write_char(c);
+    }
+}
+
+void klog_dump(void) {
+    if (klog_count == 0) {
+        print("(kernel log empty)\n", 0x07);
+        return;
+    }
+
+    unsigned int start = (klog_head + KLOG_BUFFER_SIZE - klog_count) % KLOG_BUFFER_SIZE;
+    for (unsigned int i = 0; i < klog_count; i++) {
+        unsigned int idx = (start + i) % KLOG_BUFFER_SIZE;
+        put_char(klog_buffer[idx], 0x07);
     }
 }

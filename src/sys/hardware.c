@@ -5,7 +5,7 @@
 
 // obtener nombre real del procesador
 void get_cpu_name(char *buffer) {
-    unsigned int eax, ebx, ecx, edx;
+    unsigned int eax;
     
     asm volatile ("cpuid" : "=a"(eax) : "a"(0x80000000));
     

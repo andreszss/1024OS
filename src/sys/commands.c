@@ -8,6 +8,9 @@
 #include <sys/iso9660.h>
 #include <sys/line_editor.h>
 #include <sys/cpu.h>
+#include <sys/ramfs.h>
+#include <sys/serial.h>
+#include <sys/task.h>
 #include <sys/sysrecurses.h>
 
 int last_exit_status = 0;
@@ -186,27 +189,160 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     if (strcmp(cmd_buf, "help") == 0) {
-        print("Comandos para usar 1024OS:\n", 0x0A);
-        print("  calc 12 x 3       calcula enteros (+ - x /).\n", 0x0F);
-        print("  echo <mensaje>    muestra un mensaje.\n", 0x0F);
-        print("  clear             limpia la pantalla.\n", 0x0F);
+        print("Sistema y shell:\n", 0x0A);
+        print("  clear / Ctrl+L    limpia la pantalla.\n", 0x0F);
+        print("  history           muestra el historial de comandos.\n", 0x0F);
+        print("  dmesg / log       muestra el log del kernel.\n", 0x0F);
+        print("  ps                lista las tareas del kernel.\n", 0x0F);
         print("  fetch             muestra informacion del sistema.\n", 0x0F);
-        print("  date              muestra fecha y hora del RTC.\n", 0x0F);
-        print("  settime HH:MM:SS  ajusta la hora (formato 24 h).\n", 0x0F);
-        print("  ls [ruta]         lista un directorio ISO9660.\n", 0x0F);
-        print("  cd <ruta>         cambia directorio; pwd muestra la ruta.\n", 0x0F);
-        print("  cat <ruta>        muestra un archivo de texto de la ISO.\n", 0x0F);
         print("  uname [-asrvm]    muestra nombre, version y arquitectura.\n", 0x0F);
         print("  whoami / credits  muestra usuario y creditos.\n", 0x0F);
-        print("Comandos de diagnostico:\n", 0x0E);
-        print("  memtest / heaptest / irqtest\n", 0x0F);
-        print("  faulttest         provoca una excepcion fatal.\n", 0x0C);
-        print("  beep / reboot / poweroff\n", 0x0F);
         print("  help variables    lista variables de entorno.\n", 0x0F);
-        print("Flecha arriba/abajo: historial de comandos.\n", 0x0F);
-        print("Ejemplo: calc 20 / 4 (division entera; x multiplica).\n", 0x07);
+        print("Utilidades y reloj:\n", 0x0A);
+        print("  echo <mensaje>    muestra un mensaje.\n", 0x0F);
+        print("  calc 12 x 3       calcula enteros (+ - x /).\n", 0x0F);
+        print("  date / settime    muestra o ajusta la hora RTC (HH:MM:SS).\n", 0x0F);
+        print("  beep / reboot / poweroff\n", 0x0F);
+        print("ISO9660 (solo lectura):\n", 0x0B);
+        print("  ls [ruta] / cd / pwd\n", 0x0F);
+        print("  cat / head / wc / hexdump <archivo>\n", 0x0F);
+        print("RAMFS (en memoria):\n", 0x0B);
+        print("  ramls / touch / mkdir / rm <nombre>\n", 0x0F);
+        print("  write <archivo> <texto> / ramcat <archivo>\n", 0x0F);
+        print("Diagnostico:\n", 0x0E);
+        print("  memtest / heaptest / irqtest / faulttest\n", 0x0F);
+        print("Atajos: Tab (autocompletar), Flechas, Home/End, Del.\n", 0x07);
         return 0;
     } 
+    else if (strcmp(cmd_buf, "dmesg") == 0 || strcmp(cmd_buf, "log") == 0) {
+        klog_dump();
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "history") == 0) {
+        command_history_print();
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "head ", 5) == 0) {
+        Iso9660Entry entry;
+        if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 5, &entry) <= 0 || (entry.flags & 0x02)) {
+            print("head: archivo no encontrado.\n", 0x0C);
+            return 1;
+        }
+        unsigned char buf[512];
+        int bytes = iso9660_read_file(&entry, 0, buf, sizeof(buf));
+        int lines = 0;
+        for (int i = 0; i < bytes && lines < 10; i++) {
+            put_char((char)buf[i], 0x0F);
+            if (buf[i] == '\n') lines++;
+        }
+        if (bytes > 0 && buf[bytes - 1] != '\n') print("\n", 0x07);
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "wc ", 3) == 0) {
+        Iso9660Entry entry;
+        if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 3, &entry) <= 0 || (entry.flags & 0x02)) {
+            print("wc: archivo no encontrado.\n", 0x0C);
+            return 1;
+        }
+        unsigned char buf[512];
+        unsigned int offset = 0, lines = 0, words = 0;
+        int in_word = 0;
+        while (offset < entry.size) {
+            int bytes = iso9660_read_file(&entry, offset, buf, sizeof(buf));
+            if (bytes <= 0) break;
+            for (int i = 0; i < bytes; i++) {
+                char c = (char)buf[i];
+                if (c == '\n') lines++;
+                if (c == ' ' || c == '\n' || c == '\t' || c == '\r') {
+                    in_word = 0;
+                } else if (!in_word) {
+                    in_word = 1;
+                    words++;
+                }
+            }
+            offset += (unsigned int)bytes;
+        }
+        char num[12];
+        itoa((int)lines, num); print(num, 0x0F); print(" lines, ", 0x07);
+        itoa((int)words, num); print(num, 0x0F); print(" words, ", 0x07);
+        itoa((int)entry.size, num); print(num, 0x0F); print(" bytes\n", 0x07);
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "hexdump ", 8) == 0) {
+        static const char hex[] = "0123456789ABCDEF";
+        Iso9660Entry entry;
+        if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 8, &entry) <= 0 || (entry.flags & 0x02)) {
+            print("hexdump: archivo no encontrado.\n", 0x0C);
+            return 1;
+        }
+        unsigned char buf[128];
+        int bytes = iso9660_read_file(&entry, 0, buf, sizeof(buf));
+        for (int i = 0; i < bytes; i += 16) {
+            for (int j = 0; j < 16 && i + j < bytes; j++) {
+                put_char(hex[(buf[i + j] >> 4) & 0x0F], 0x0F);
+                put_char(hex[buf[i + j] & 0x0F], 0x0F);
+                put_char(' ', 0x07);
+            }
+            print(" |", 0x07);
+            for (int j = 0; j < 16 && i + j < bytes; j++) {
+                char c = (char)buf[i + j];
+                put_char((c >= 32 && c <= 126) ? c : '.', 0x0A);
+            }
+            print("|\n", 0x07);
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "ramls") == 0) {
+        ramfs_ls();
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "touch ", 6) == 0) {
+        if (ramfs_touch(cmd_buf + 6) != 0) {
+            print("touch: no se pudo crear archivo.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "mkdir ", 6) == 0) {
+        if (ramfs_mkdir(cmd_buf + 6) != 0) {
+            print("mkdir: no se pudo crear directorio.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "write ", 6) == 0) {
+        char *arg = cmd_buf + 6;
+        char *space = arg;
+        while (*space && *space != ' ') space++;
+        if (*space != ' ') {
+            print("Uso: write <archivo> <texto>\n", 0x0E);
+            return 1;
+        }
+        *space = '\0';
+        if (ramfs_write(arg, space + 1) != 0) {
+            print("write: error escribiendo archivo.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "ramcat ", 7) == 0) {
+        if (ramfs_read(cmd_buf + 7) != 0) {
+            print("ramcat: archivo no encontrado.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strncmp(cmd_buf, "rm ", 3) == 0) {
+        if (ramfs_rm(cmd_buf + 3) != 0) {
+            print("rm: no encontrado.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "ps") == 0) {
+        task_list();
+        return 0;
+    }
     else if (strcmp(cmd_buf, "clear") == 0) {
         clear_screen();
         return 0;
