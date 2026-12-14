@@ -31,7 +31,10 @@ void init_env_variables(void) {
     strcpy(env_vars[3].name, "cpu_arch");
     get_cpu_vendor(env_vars[3].value);
 
-    env_var_count = 4;
+    strcpy(env_vars[4].name, "PS1");
+    strcpy(env_vars[4].value, "\\w -> ");
+
+    env_var_count = 5;
 }
 
 const char* get_env_var(const char *name) {
@@ -43,24 +46,43 @@ const char* get_env_var(const char *name) {
     return "";
 }
 
-void set_env_var(const char *name, const char *value) {
+int set_env_var(const char *name, const char *value) {
+    if (!name || !value || !*name) return -1;
+
+    unsigned int name_length = 0;
+    while (name[name_length] && name_length < sizeof(env_vars[0].name)) {
+        name_length++;
+    }
+    if (name_length >= sizeof(env_vars[0].name)) return -1;
+
+    unsigned int value_length = 0;
+    while (value[value_length] && value_length < sizeof(env_vars[0].value)) {
+        value_length++;
+    }
+    if (value_length >= sizeof(env_vars[0].value)) return -1;
+
     for (int i = 0; i < env_var_count; i++) {
         if (strcmp(env_vars[i].name, name) == 0) {
             strcpy(env_vars[i].value, value);
-            return;
+            return 0;
         }
     }
     if (env_var_count < MAX_VARS) {
         strcpy(env_vars[env_var_count].name, name);
         strcpy(env_vars[env_var_count].value, value);
         env_var_count++;
+        return 0;
     }
+    return -1;
 }
 
 void expand_variables(const char *input, char *output) {
     int i = 0, j = 0;
     while (input[i] != '\0') {
-        if (input[i] == '$') {
+        if (input[i] == '\\' && input[i + 1] == '$') {
+            output[j++] = '$';
+            i += 2;
+        } else if (input[i] == '$') {
             i++;
             char var_name[32];
             int vk = 0;
@@ -89,5 +111,5 @@ void print_variables_help(void) {
         print(env_vars[i].value, 0x0F);
         print("\n", 0x07);
     }
-    print("\nPuedes crear nuevas variables escribiendo: VAR=valor\n", 0x0E);
+    print("\nPuedes usar VAR=valor o export VAR=valor; ejemplo: export PS1=\\w\\$ \n", 0x0E);
 }

@@ -1,8 +1,9 @@
 #include <sys/line_editor.h>
+#include <sys/commands.h>
 #include <sys/functions.h>
-#include <sys/iso9660.h>
 #include <sys/screen.h>
 #include <sys/sysrecurses.h>
+#include <sys/vfs.h>
 
 static char command_history[COMMAND_HISTORY_SIZE][80];
 static char command_history_draft[80];
@@ -158,7 +159,7 @@ void line_editor_move_end(void) {
 
 void line_editor_clear_screen(void) {
     clear_screen();
-    print("-> ", 0x07);
+    print_prompt();
     for (int i = 0; i < buffer_idx; i++) {
         put_char(command_buffer[i], 0x0F);
     }
@@ -207,10 +208,9 @@ static void autocomplete_consider(AutocompleteContext *ctx, const char *candidat
     ctx->matches++;
 }
 
-static void iso_autocomplete_visitor(const Iso9660Entry *entry, void *context) {
+static void vfs_autocomplete_visitor(const char *name, int is_dir, void *context) {
     AutocompleteContext *ctx = (AutocompleteContext *)context;
-    if (strcmp(entry->name, ".") == 0 || strcmp(entry->name, "..") == 0) return;
-    autocomplete_consider(ctx, entry->name, (entry->flags & 0x02) != 0);
+    autocomplete_consider(ctx, name, is_dir);
 }
 
 void line_editor_autocomplete(void) {
@@ -254,8 +254,22 @@ void line_editor_autocomplete(void) {
         for (int i = 0; i < count; i++) {
             autocomplete_consider(&ctx, commands[i], 0);
         }
-    } else if (iso9660_is_ready()) {
-        iso9660_list_directory("", iso_autocomplete_visitor, &ctx);
+    } else {
+        int last_slash = -1;
+        for (int i = 0; i < word_len; i++) {
+            if (prefix[i] == '/') last_slash = i;
+        }
+
+        char directory[80];
+        int directory_len = last_slash + 1;
+        for (int i = 0; i < directory_len; i++) {
+            directory[i] = prefix[i];
+        }
+        directory[directory_len] = '\0';
+
+        ctx.prefix = prefix + directory_len;
+        ctx.prefix_len = word_len - directory_len;
+        vfs_visit_directory(directory, vfs_autocomplete_visitor, &ctx);
     }
 
     if (ctx.matches == 0) return;

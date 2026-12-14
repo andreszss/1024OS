@@ -128,3 +128,12 @@ void ramfs_ls(void) {
         print("(ramfs vacio)\n", 0x07);
     }
 }
+
+void ramfs_visit_entries(RamfsEntryVisitor visitor, void *context) {
+    if (!visitor) return;
+    for (int i = 0; i < RAMFS_MAX_NODES; i++) {
+        if (ramfs_nodes[i].used) {
+            visitor(ramfs_nodes[i].name, ramfs_nodes[i].is_dir, context);
+        }
+    }
+}

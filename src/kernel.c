@@ -109,7 +109,7 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
         print("init: CD-ROM ISO9660 no disponible\n", 0x0E);
         klog_write("[boot] ISO9660 not available\n");
     }
-    print("-> ", 0x07);
+    print_prompt();
     asm volatile ("sti");
 
     while(1) {

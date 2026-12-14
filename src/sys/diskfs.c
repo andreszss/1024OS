@@ -59,6 +59,16 @@ int diskfs_ls(void) {
     return 0;
 }
 
+int diskfs_visit_entries(DiskfsEntryVisitor visitor, void *context) {
+    DiskfsEntry entries[DISKFS_MAX_FILES];
+    if (!visitor || diskfs_load_dir(entries) != 0 ||
+        entries[0].magic != DISKFS_MAGIC) return -1;
+    for (int i = 0; i < DISKFS_MAX_FILES; i++) {
+        if (entries[i].used) visitor(entries[i].name, context);
+    }
+    return 0;
+}
+
 int diskfs_read(const char *name) {
     DiskfsEntry entries[DISKFS_MAX_FILES];
     if (diskfs_load_dir(entries) != 0 || entries[0].magic != DISKFS_MAGIC) return -1;

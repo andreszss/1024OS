@@ -116,7 +116,7 @@ void vga_fill_rect(int x, int y, int w, int h, unsigned char color) {
 
 void vga_draw_char(int x, int y, char c, unsigned char fg) {
     if (!font_saved) return;
-    const unsigned char *glyph = &saved_font[(unsigned char)c * 16];
+    const unsigned char *glyph = &saved_font[(unsigned char)c * 32];
     for (int row = 0; row < 16; row++) {
         unsigned char bits = glyph[row];
         for (int col = 0; col < 8; col++) {

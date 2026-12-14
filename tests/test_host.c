@@ -10,20 +10,54 @@ int strcmp(const char *s1, const char *s2) {
     while (*s1 && (*s1 == *s2)) { s1++; s2++; }
     return *(const unsigned char *)s1 - *(const unsigned char *)s2;
 }
+#define strcpy host_strcpy
+void host_strcpy(char *dest, const char *src) {
+    while ((*dest++ = *src++));
+}
 
 #include "../src/sys/ramfs.c"
+#include "../src/sys/variables.c"
+#undef strcpy
+
+static int found_test_file;
+static int found_test_directory;
+
+static void check_ramfs_entry(const char *name, int is_dir, void *context) {
+    (void)context;
+    if (strcmp(name, "hello.txt") == 0 && !is_dir) found_test_file = 1;
+    if (strcmp(name, "docs") == 0 && is_dir) found_test_directory = 1;
+}
 
 int main(void) {
     ramfs_init();
     assert(ramfs_touch("hello.txt") == 0);
     assert(ramfs_touch("hello.txt") == -1); /* duplicate */
     assert(ramfs_mkdir("docs") == 0);
+    ramfs_visit_entries(check_ramfs_entry, 0);
+    assert(found_test_file);
+    assert(found_test_directory);
     assert(ramfs_write("hello.txt", "1024OS!") == 0);
     assert(ramfs_read("hello.txt") == 0);
     assert(ramfs_read("missing.txt") == -1);
     assert(ramfs_rm("hello.txt") == 0);
     assert(ramfs_read("hello.txt") == -1);
     assert(ramfs_rm("docs") == 0);
+
+    char expanded[80];
+    assert(set_env_var("PS1", "\\w -> ") == 0);
+    assert(strcmp(get_env_var("PS1"), "\\w -> ") == 0);
+    assert(set_env_var("PS1", "\\w$ ") == 0);
+    assert(strcmp(get_env_var("PS1"), "\\w$ ") == 0);
+    expand_variables("export PS1=\\w\\$ ", expanded);
+    assert(strcmp(expanded, "export PS1=\\w$ ") == 0);
+    assert(set_env_var("", "invalid") == -1);
+    char oversized_value[65];
+    for (unsigned int i = 0; i < sizeof(oversized_value) - 1; i++) {
+        oversized_value[i] = 'x';
+    }
+    oversized_value[sizeof(oversized_value) - 1] = '\0';
+    assert(set_env_var("PS1", oversized_value) == -1);
+
     printf("All host unit tests passed!\n");
     return 0;
 }

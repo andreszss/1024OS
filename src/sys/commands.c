@@ -8,6 +8,7 @@
 #include <sys/iso9660.h>
 #include <sys/line_editor.h>
 #include <sys/ata.h>
+#include <sys/mouse.h>
 #include <sys/cpu.h>
 #include <sys/diskfs.h>
 #include <sys/elf.h>
@@ -320,22 +321,35 @@ int parse_and_execute_single(char *cmd_buf) {
         }
     }
 
+    int is_export = strcmp(cmd_buf, "export") == 0 ||
+                    strncmp(cmd_buf, "export ", 7) == 0;
+    char *assignment = cmd_buf;
+    if (is_export) {
+        assignment = cmd_buf + (cmd_buf[6] == ' ' ? 7 : 6);
+        trim(assignment);
+    }
+
     char *eq = 0;
-    for (int i = 0; cmd_buf[i] != '\0'; i++) {
-        if (cmd_buf[i] == '=') {
-            eq = &cmd_buf[i];
+    for (int i = 0; assignment[i] != '\0'; i++) {
+        if (assignment[i] == '=') {
+            eq = &assignment[i];
             break;
         }
     }
 
     if (eq != 0) {
         *eq = '\0';
-        char *var_name = cmd_buf;
+        char *var_name = assignment;
         char *var_val = eq + 1;
         trim(var_name);
         trim(var_val);
-        set_env_var(var_name, var_val);
-        return 0;
+        if (set_env_var(var_name, var_val) == 0) return 0;
+        print("Variable: nombre/valor demasiado largo o limite alcanzado.\n", 0x0C);
+        return 1;
+    }
+    if (is_export) {
+        print("Uso: export NOMBRE=valor\n", 0x0E);
+        return 1;
     }
 
     if (strcmp(cmd_buf, "help variables") == 0) {
@@ -346,7 +360,7 @@ int parse_and_execute_single(char *cmd_buf) {
         print("Comandos de depuracion:\n", 0x0E);
         print("  memtest / heaptest / irqtest\n", 0x0F);
         print("  syscalltest / ring3test / elftest\n", 0x0F);
-        print("  vgatest / vgademo / diskinfo\n", 0x0F);
+        print("  vgatest / vgademo / vgaui / diskinfo\n", 0x0F);
         print("  dmesg / log / faulttest\n", 0x0F);
         return 0;
     }
@@ -710,6 +724,39 @@ int parse_and_execute_single(char *cmd_buf) {
         print("ram0   ramfs  ramfs    /ram (rw)\n", 0x0A);
         return 0;
     }
+    else if (strcmp(cmd_buf, "vgaui") == 0) {
+        vga_enter_mode13h();
+        vga_clear(1);
+        vga_fill_rect(20, 20, 280, 160, 7);
+        vga_fill_rect(20, 20, 280, 20, 9);
+        vga_draw_string(28, 22, "1024OS v0.6 - VGA + Mouse", 15);
+        vga_draw_string(32, 56, "Mueve el raton en QEMU", 0);
+        vga_draw_string(32, 80, "Pulsa 'q' para salir", 4);
+
+        int prev_x = -1, prev_y = -1;
+        while (1) {
+            int mx, my;
+            unsigned char btn;
+            mouse_get_state(&mx, &my, &btn);
+            if (mx != prev_x || my != prev_y) {
+                if (prev_x >= 0) {
+                    unsigned char bg = (prev_x >= 20 && prev_x < 300 && prev_y >= 40 && prev_y < 180) ? 7 :
+                                       (prev_x >= 20 && prev_x < 300 && prev_y >= 20 && prev_y < 40) ? 9 : 1;
+                    vga_fill_rect(prev_x, prev_y, 5, 5, bg);
+                }
+                vga_fill_rect(mx, my, 5, 5, (btn & 1) ? 12 : 14);
+                prev_x = mx;
+                prev_y = my;
+            }
+            unsigned char sc;
+            if (keyboard_queue_pop(&sc) && !(sc & 0x80) && (sc == 0x10 || sc == 0x01 || sc == 0x1C)) {
+                break;
+            }
+            pit_sleep_ms(16);
+        }
+        vga_exit_to_text();
+        return 0;
+    }
     else if (strcmp(cmd_buf, "vgademo") == 0) {
         vga_enter_mode13h();
         for (int y = 0; y < VGA_HEIGHT; y++) {
@@ -745,26 +792,14 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "pwd") == 0) {
-        char path[ISO9660_COMPONENT_SIZE];
-        if (!iso9660_get_current_path(path, sizeof(path))) {
-            print("pwd: ISO9660 no disponible o ruta demasiado larga.\n", 0x0C);
-            return 1;
-        }
-        print(path, 0x0F);
-        print("\n", 0x0F);
+        vfs_pwd();
         return 0;
     }
     else if (strcmp(cmd_buf, "cd") == 0) {
-        print("Uso: cd <directorio>\n", 0x0E);
-        return 1;
+        return vfs_cd("/") == 0 ? 0 : 1;
     }
     else if (strncmp(cmd_buf, "cd ", 3) == 0) {
-        int changed = iso9660_change_directory(&cmd_buf[3]);
-        if (changed <= 0) {
-            print("cd: directorio no encontrado o no se pudo leer.\n", 0x0C);
-            return 1;
-        }
-        return 0;
+        return vfs_cd(&cmd_buf[3]) == 0 ? 0 : 1;
     }
     else if (strcmp(cmd_buf, "ls") == 0 || strncmp(cmd_buf, "ls ", 3) == 0) {
         const char *path = cmd_buf[2] == ' ' ? &cmd_buf[3] : "";
@@ -775,11 +810,14 @@ int parse_and_execute_single(char *cmd_buf) {
         return 1;
     }
     else if (strncmp(cmd_buf, "cat ", 4) == 0) {
-        if (vfs_is_ram_path(&cmd_buf[4], 0)) {
-            return vfs_cat(&cmd_buf[4]) == 0 ? 0 : 1;
+        const char *path = &cmd_buf[4];
+        const char *cwd = vfs_get_cwd();
+        if (vfs_is_ram_path(path, 0) || strncmp(path, "/disk/", 6) == 0 ||
+            strcmp(cwd, "/ram") == 0 || strcmp(cwd, "/disk") == 0) {
+            return vfs_cat(path) == 0 ? 0 : 1;
         }
         Iso9660Entry entry;
-        int found = iso9660_find_file(&cmd_buf[4], &entry);
+        int found = iso9660_find_file(path, &entry);
         if (found < 0) {
             print("cat: error al resolver la ruta ISO9660.\n", 0x0C);
             return 1;
@@ -1030,6 +1068,18 @@ int parse_and_execute_single(char *cmd_buf) {
     return 1;
 }
 
+void print_prompt(void) {
+    const char *ps1 = get_env_var("PS1");
+    for (int i = 0; ps1[i] != '\0'; i++) {
+        if (ps1[i] == '\\' && ps1[i + 1] == 'w') {
+            print(vfs_get_cwd(), 0x0B);
+            i++;
+        } else {
+            put_char(ps1[i], 0x07);
+        }
+    }
+}
+
 void execute_command() {
     command_buffer[buffer_idx] = '\0';
     command_history_record(command_buffer);
@@ -1075,9 +1125,7 @@ void execute_command() {
         }
     }
 
-    if (strcmp(command_buffer, "clear") != 0) {
-        print("-> ", 0x07);
-    }
+    print_prompt();
     buffer_idx = 0;
     command_buffer[0] = '\0';
 }

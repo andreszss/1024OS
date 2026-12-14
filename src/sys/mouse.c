@@ -5,7 +5,7 @@ static volatile int mouse_x = 160;
 static volatile int mouse_y = 100;
 static volatile unsigned char mouse_buttons = 0;
 static unsigned char mouse_cycle = 0;
-static signed char mouse_packet[3];
+static unsigned char mouse_packet[3];
 
 static void mouse_wait(int type) {
     unsigned int timeout = 100000;
@@ -45,18 +45,33 @@ void mouse_init(void) {
     mouse_write(0xF4); /* Enable data reporting */
     (void)mouse_read();
 
-    /* Unmask IRQ12 on slave PIC */
+    /* Unmask IRQ2 (cascade) on master PIC and IRQ12 on slave PIC */
+    outb(0x21, inb(0x21) & ~(1 << 2));
     outb(0xA1, inb(0xA1) & ~(1 << 4));
 }
 
 void mouse_irq_handler(void) {
     unsigned char data = inb(0x60);
-    mouse_packet[mouse_cycle++] = (signed char)data;
+    if (mouse_cycle == 0 && !(data & 0x08)) {
+        outb(0xA0, 0x20);
+        outb(0x20, 0x20);
+        return;
+    }
+    mouse_packet[mouse_cycle++] = data;
     if (mouse_cycle == 3) {
         mouse_cycle = 0;
         mouse_buttons = (unsigned char)(mouse_packet[0] & 0x07);
-        int nx = mouse_x + mouse_packet[1];
-        int ny = mouse_y - mouse_packet[2];
+        if (mouse_packet[0] & 0xC0) {
+            outb(0xA0, 0x20);
+            outb(0x20, 0x20);
+            return;
+        }
+        int delta_x = mouse_packet[1];
+        int delta_y = mouse_packet[2];
+        if (mouse_packet[0] & 0x10) delta_x -= 256;
+        if (mouse_packet[0] & 0x20) delta_y -= 256;
+        int nx = mouse_x + delta_x;
+        int ny = mouse_y - delta_y;
         if (nx < 0) nx = 0;
         if (nx > 319) nx = 319;
         if (ny < 0) ny = 0;
