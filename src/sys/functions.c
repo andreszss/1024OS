@@ -6,6 +6,18 @@
 char command_buffer[80];
 int buffer_idx = 0;
 
+static char *capture_buf = 0;
+static unsigned int capture_cap = 0;
+static unsigned int *capture_len = 0;
+
+void print_set_capture(char *buf, unsigned int capacity, unsigned int *out_len) {
+    capture_buf = buf;
+    capture_cap = capacity;
+    capture_len = out_len;
+    if (capture_len) *capture_len = 0;
+    if (capture_buf && capture_cap > 0) capture_buf[0] = '\0';
+}
+
 void beep(int duracion_ms) {
     unsigned int div = 1193180 / 750;
     outb(0x43, 0xB6);
@@ -51,6 +63,13 @@ int strncmp(const char *s1, const char *s2, int n) {
 }
 
 void put_char(char c, unsigned char color) {
+    if (capture_buf && capture_len && capture_cap > 0) {
+        if (*capture_len < capture_cap - 1) {
+            capture_buf[(*capture_len)++] = c;
+            capture_buf[*capture_len] = '\0';
+        }
+        return;
+    }
     if (c == '\n') {
         term_x = 0;
         term_y++;

@@ -1,4 +1,5 @@
 #include <sys/cpu.h>
+#include <sys/gdt.h>
 #include <sys/sysrecurses.h>
 #include <sys/screen.h>
 #include <sys/functions.h>
@@ -67,6 +68,7 @@ static void process_scancode(unsigned char scancode) {
 }
 
 void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
+    gdt_init();
     memory_init(multiboot_magic, multiboot_info);
     paging_init();
     ramfs_init();

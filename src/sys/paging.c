@@ -21,9 +21,9 @@ void paging_init(void) {
         unsigned int *pt = (unsigned int *)pt_phys;
         for (unsigned int pt_idx = 0; pt_idx < 1024; pt_idx++) {
             unsigned int addr = (pd_idx * 1024 + pt_idx) * PAGE_SIZE;
-            pt[pt_idx] = addr | 0x03; /* present + read/write */
+            pt[pt_idx] = addr | 0x07; /* present + read/write + user */
         }
-        page_directory[pd_idx] = pt_phys | 0x03;
+        page_directory[pd_idx] = pt_phys | 0x07;
     }
 
     asm volatile("mov %0, %%cr3" : : "r"(pd_phys) : "memory");

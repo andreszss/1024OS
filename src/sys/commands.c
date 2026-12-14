@@ -8,6 +8,7 @@
 #include <sys/iso9660.h>
 #include <sys/line_editor.h>
 #include <sys/cpu.h>
+#include <sys/gdt.h>
 #include <sys/keyboard.h>
 #include <sys/ramfs.h>
 #include <sys/serial.h>
@@ -143,6 +144,14 @@ static int pager_print_line(const char *text, unsigned char color, int *lines) {
     return 0;
 }
 
+static void ring3_demo_entry(void) {
+    const char *msg = "Hola desde Ring 3 (via int 0x80)!\n";
+    asm volatile("int $0x80" : : "a"(SYS_WRITE), "b"(msg), "c"(0x0A));
+    while (1) {
+        /* Ring 3 cannot execute hlt; spin */
+    }
+}
+
 int cmd_uname(const char *args) {
     int s = 0, r = 0, v = 0, m = 0;
     int i = 0;
@@ -192,6 +201,34 @@ int cmd_uname(const char *args) {
 int parse_and_execute_single(char *cmd_buf) {
     trim(cmd_buf);
     if (cmd_buf[0] == '\0') return 0;
+
+    for (int i = 0; cmd_buf[i] != '\0'; i++) {
+        if (cmd_buf[i] == '>') {
+            cmd_buf[i] = '\0';
+            char *target = cmd_buf + i + 1;
+            trim(cmd_buf);
+            trim(target);
+            if (*target == '\0') {
+                print("Redireccion: falta archivo destino.\n", 0x0C);
+                return 1;
+            }
+            char *cap = (char *)kmalloc(2048);
+            if (!cap) {
+                print("Redireccion: sin memoria.\n", 0x0C);
+                return 1;
+            }
+            unsigned int cap_len = 0;
+            print_set_capture(cap, 2048, &cap_len);
+            int rc = parse_and_execute_single(cmd_buf);
+            print_set_capture(0, 0, 0);
+            if (ramfs_write(target, cap) != 0) {
+                print("Redireccion: error escribiendo en RAMFS.\n", 0x0C);
+                rc = 1;
+            }
+            kfree(cap);
+            return rc;
+        }
+    }
 
     char *eq = 0;
     for (int i = 0; cmd_buf[i] != '\0'; i++) {
@@ -480,6 +517,19 @@ int parse_and_execute_single(char *cmd_buf) {
         itoa(pid, num);
         print(num, 0x0F);
         print("\n", 0x07);
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "ring3test") == 0) {
+        unsigned int *ustack = (unsigned int *)kmalloc(4096);
+        unsigned int *kstack = (unsigned int *)kmalloc(4096);
+        if (!ustack || !kstack) {
+            print("ring3test: sin memoria.\n", 0x0C);
+            return 1;
+        }
+        tss_set_kernel_stack((unsigned int)(kstack + 1024));
+        task_spawn("ring3_user", ring3_demo_entry);
+        print("Tarea Ring 3 lanzada (ver ps).\n", 0x0A);
+        (void)ustack;
         return 0;
     }
     else if (strcmp(cmd_buf, "clear") == 0) {
