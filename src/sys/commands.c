@@ -7,7 +7,9 @@
 #include <sys/interrupts.h>
 #include <sys/iso9660.h>
 #include <sys/line_editor.h>
+#include <sys/ata.h>
 #include <sys/cpu.h>
+#include <sys/elf.h>
 #include <sys/gdt.h>
 #include <sys/keyboard.h>
 #include <sys/ramfs.h>
@@ -201,6 +203,70 @@ int cmd_uname(const char *args) {
 int parse_and_execute_single(char *cmd_buf) {
     trim(cmd_buf);
     if (cmd_buf[0] == '\0') return 0;
+
+    for (int i = 0; cmd_buf[i] != '\0'; i++) {
+        if (cmd_buf[i] == '|') {
+            cmd_buf[i] = '\0';
+            char *right = cmd_buf + i + 1;
+            trim(cmd_buf);
+            trim(right);
+            if (*right == '\0') {
+                print("Pipe: falta comando destino.\n", 0x0C);
+                return 1;
+            }
+            char *cap = (char *)kmalloc(2048);
+            if (!cap) {
+                print("Pipe: sin memoria.\n", 0x0C);
+                return 1;
+            }
+            unsigned int cap_len = 0;
+            print_set_capture(cap, 2048, &cap_len);
+            int rc = parse_and_execute_single(cmd_buf);
+            print_set_capture(0, 0, 0);
+
+            if (strcmp(right, "less") == 0) {
+                int lines = 0;
+                char line[82];
+                unsigned int li = 0;
+                for (unsigned int j = 0; j < cap_len; j++) {
+                    line[li++] = cap[j];
+                    if (cap[j] == '\n' || li >= sizeof(line) - 1) {
+                        line[li] = '\0';
+                        if (pager_print_line(line, 0x0F, &lines)) break;
+                        li = 0;
+                    }
+                }
+                if (li > 0) {
+                    line[li] = '\0';
+                    print(line, 0x0F);
+                }
+            } else if (strcmp(right, "head") == 0) {
+                int lines = 0;
+                for (unsigned int j = 0; j < cap_len && lines < 10; j++) {
+                    put_char(cap[j], 0x0F);
+                    if (cap[j] == '\n') lines++;
+                }
+            } else if (strcmp(right, "wc") == 0) {
+                unsigned int lines = 0, words = 0;
+                int in_word = 0;
+                for (unsigned int j = 0; j < cap_len; j++) {
+                    char c = cap[j];
+                    if (c == '\n') lines++;
+                    if (c == ' ' || c == '\n' || c == '\t' || c == '\r') in_word = 0;
+                    else if (!in_word) { in_word = 1; words++; }
+                }
+                char num[12];
+                itoa((int)lines, num); print(num, 0x0F); print(" lines, ", 0x07);
+                itoa((int)words, num); print(num, 0x0F); print(" words, ", 0x07);
+                itoa((int)cap_len, num); print(num, 0x0F); print(" bytes\n", 0x07);
+            } else {
+                print("Pipe: destino soportado: less, head, wc.\n", 0x0E);
+                rc = 1;
+            }
+            kfree(cap);
+            return rc;
+        }
+    }
 
     for (int i = 0; cmd_buf[i] != '\0'; i++) {
         if (cmd_buf[i] == '>') {
@@ -530,6 +596,45 @@ int parse_and_execute_single(char *cmd_buf) {
         task_spawn("ring3_user", ring3_demo_entry);
         print("Tarea Ring 3 lanzada (ver ps).\n", 0x0A);
         (void)ustack;
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "diskinfo") == 0) {
+        if (ata_is_present()) {
+            print("ATA Primary Master: presente (PIO listo)\n", 0x0A);
+        } else {
+            print("ATA Primary Master: no detectado\n", 0x0E);
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "elftest") == 0) {
+        /* Minimal ELF32 in memory: 52-byte Ehdr + 32-byte Phdr + 6-byte code (mov eax, 42; ret) */
+        unsigned char *code_dest = (unsigned char *)kmalloc(64);
+        if (!code_dest) return 1;
+        unsigned int entry_addr = (unsigned int)code_dest;
+        unsigned char elf_buf[90];
+        for (int i = 0; i < 90; i++) elf_buf[i] = 0;
+        elf_buf[0] = 0x7F; elf_buf[1] = 'E'; elf_buf[2] = 'L'; elf_buf[3] = 'F';
+        elf_buf[4] = 1; elf_buf[5] = 1; elf_buf[6] = 1;
+        elf_buf[16] = 2; elf_buf[18] = 3; elf_buf[20] = 1;
+        *(unsigned int *)&elf_buf[24] = entry_addr;
+        *(unsigned int *)&elf_buf[28] = 52;
+        *(unsigned short *)&elf_buf[40] = 52;
+        *(unsigned short *)&elf_buf[42] = 32;
+        *(unsigned short *)&elf_buf[44] = 1;
+        *(unsigned int *)&elf_buf[52] = 1;
+        *(unsigned int *)&elf_buf[56] = 84;
+        *(unsigned int *)&elf_buf[60] = entry_addr;
+        *(unsigned int *)&elf_buf[64] = entry_addr;
+        *(unsigned int *)&elf_buf[68] = 6;
+        *(unsigned int *)&elf_buf[72] = 6;
+        elf_buf[84] = 0xB8; elf_buf[85] = 42; elf_buf[86] = 0; elf_buf[87] = 0; elf_buf[88] = 0; elf_buf[89] = 0xC3;
+        int ret = elf_load_and_run(elf_buf, sizeof(elf_buf));
+        kfree(code_dest);
+        char num[12];
+        itoa(ret, num);
+        print("elftest: ELF32 retorno ", 0x0A);
+        print(num, 0x0F);
+        print("\n", 0x07);
         return 0;
     }
     else if (strcmp(cmd_buf, "clear") == 0) {
