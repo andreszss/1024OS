@@ -54,19 +54,38 @@ int vfs_is_ram_path(const char *path, const char **subpath) {
     return 0;
 }
 
+static int vfs_path_is_under(const char *path, const char *mount) {
+    if (!path || !mount) return 0;
+    unsigned int length = 0;
+    while (mount[length]) length++;
+    for (unsigned int i = 0; i < length; i++) {
+        if (path[i] != mount[i]) return 0;
+    }
+    return path[length] == '\0' || path[length] == '/';
+}
+
+static int vfs_copy_path(char *destination, unsigned int capacity,
+                         const char *source) {
+    unsigned int length = 0;
+    while (source[length]) {
+        if (length + 1 >= capacity) return 0;
+        destination[length] = source[length];
+        length++;
+    }
+    destination[length] = '\0';
+    return 1;
+}
+
 static const char *vfs_resolve_path(const char *path, char *buffer,
                                     unsigned int capacity) {
     if (!path || !*path || strcmp(path, ".") == 0) return vfs_cwd;
-    if (path[0] == '/' ||
-        (strcmp(vfs_cwd, "/ram") != 0 && strcmp(vfs_cwd, "/disk") != 0)) {
-        return path;
-    }
+    if (path[0] == '/') return path;
+    if (!vfs_path_is_under(vfs_cwd, "/ram") &&
+        !vfs_path_is_under(vfs_cwd, "/disk")) return path;
 
+    if (!vfs_copy_path(buffer, capacity, vfs_cwd)) return 0;
     unsigned int length = 0;
-    for (unsigned int i = 0; vfs_cwd[i]; i++) {
-        if (length + 1 >= capacity) return 0;
-        buffer[length++] = vfs_cwd[i];
-    }
+    while (buffer[length]) length++;
     if (length + 1 >= capacity) return 0;
     buffer[length++] = '/';
     for (unsigned int i = 0; path[i]; i++) {
@@ -77,22 +96,54 @@ static const char *vfs_resolve_path(const char *path, char *buffer,
     return buffer;
 }
 
+static int vfs_set_cwd(const char *path) {
+    unsigned int length = 0;
+    while (path[length]) length++;
+    while (length > 1 && path[length - 1] == '/') length--;
+    if (length >= sizeof(vfs_cwd)) return 0;
+    for (unsigned int i = 0; i < length; i++) {
+        vfs_cwd[i] = path[i];
+    }
+    vfs_cwd[length] = '\0';
+    return 1;
+}
+
+int vfs_resolve_ramfs_path(const char *path, char *buffer,
+                           unsigned int capacity) {
+    if (!path || !*path || !buffer || !capacity) return -1;
+
+    char resolved_path[160];
+    const char *target = path;
+    if (path[0] != '/' && vfs_path_is_under(vfs_cwd, "/ram")) {
+        target = vfs_resolve_path(path, resolved_path, sizeof(resolved_path));
+        if (!target) return -1;
+    } else if (path[0] != '/' && vfs_path_is_under(vfs_cwd, "/disk")) {
+        return -1;
+    }
+
+    const char *subpath = target;
+    if (vfs_is_ram_path(target, &subpath)) {
+        if (!vfs_copy_path(buffer, capacity, subpath)) return -1;
+        return 0;
+    }
+    if (target[0] == '/') return -1;
+    return vfs_copy_path(buffer, capacity, target) ? 0 : -1;
+}
+
 int vfs_visit_directory(const char *path, VfsEntryVisitor visitor,
                         void *context) {
     if (!visitor) return -1;
 
-    const char *target = (path && *path) ? path : vfs_cwd;
-    if (strcmp(target, ".") == 0) target = vfs_cwd;
+    char resolved_path[160];
+    const char *target = vfs_resolve_path(path, resolved_path,
+                                          sizeof(resolved_path));
+    if (!target) return -1;
     if (strcmp(vfs_cwd, "/") == 0 &&
         (strcmp(target, "ram") == 0 || strcmp(target, "ram/") == 0)) {
         target = "/ram";
     } else if (strcmp(vfs_cwd, "/") == 0 &&
                (strcmp(target, "disk") == 0 || strcmp(target, "disk/") == 0)) {
         target = "/disk";
-    }
-    if (target[0] != '/' &&
-        (strcmp(vfs_cwd, "/ram") == 0 || strcmp(vfs_cwd, "/disk") == 0)) {
-        return -1;
     }
 
     VfsVisitorContext visitor_context = {visitor, context};
@@ -106,9 +157,8 @@ int vfs_visit_directory(const char *path, VfsEntryVisitor visitor,
 
     const char *subpath = "";
     if (vfs_is_ram_path(target, &subpath)) {
-        if (*subpath) return -1;
-        ramfs_visit_entries(vfs_ram_visit, &visitor_context);
-        return 0;
+        return ramfs_visit_directory(subpath, vfs_ram_visit,
+                                     &visitor_context);
     }
     if (strcmp(target, "/disk") == 0 || strcmp(target, "/disk/") == 0) {
         return diskfs_visit_entries(vfs_disk_visit, &visitor_context);
@@ -121,40 +171,93 @@ int vfs_visit_directory(const char *path, VfsEntryVisitor visitor,
 
 int vfs_cd(const char *path) {
     if (!path || !*path || strcmp(path, "/") == 0) {
-        strcpy(vfs_cwd, "/");
+        if (iso9660_is_ready() && iso9660_change_directory("/") <= 0) {
+            print("cd: no se pudo volver a la raiz.\n", 0x0C);
+            return -1;
+        }
+        vfs_set_cwd("/");
         return 0;
     }
     if (strcmp(path, ".") == 0) return 0;
-    if (strcmp(path, "..") == 0) {
-        if (strcmp(vfs_cwd, "/ram") == 0 || strcmp(vfs_cwd, "/disk") == 0) {
-            strcpy(vfs_cwd, "/");
+    if (strcmp(path, "..") == 0 || strcmp(path, "../") == 0) {
+        if (vfs_path_is_under(vfs_cwd, "/ram") ||
+            vfs_path_is_under(vfs_cwd, "/disk")) {
+            int last_slash = -1;
+            for (int i = 0; vfs_cwd[i]; i++) {
+                if (vfs_cwd[i] == '/') last_slash = i;
+            }
+            if (last_slash <= 0) {
+                vfs_set_cwd("/");
+            } else {
+                vfs_cwd[last_slash] = '\0';
+            }
             return 0;
         }
-        if (iso9660_is_ready() && iso9660_change_directory("..") == 0) {
-            iso9660_get_current_path(vfs_cwd, sizeof(vfs_cwd));
+        if (iso9660_is_ready() && iso9660_change_directory("..") > 0) {
+            char current_path[sizeof(vfs_cwd)];
+            if (!iso9660_get_current_path(current_path, sizeof(current_path)) ||
+                !vfs_set_cwd(current_path)) return -1;
             return 0;
         }
-        strcpy(vfs_cwd, "/");
+        vfs_set_cwd("/");
         return 0;
     }
-    if (strcmp(path, "/ram") == 0 || strcmp(path, "/ram/") == 0 ||
-        (strcmp(vfs_cwd, "/") == 0 &&
-         (strcmp(path, "ram") == 0 || strcmp(path, "ram/") == 0))) {
-        strcpy(vfs_cwd, "/ram");
+
+    char resolved_path[160];
+    const char *target = vfs_resolve_path(path, resolved_path,
+                                          sizeof(resolved_path));
+    if (!target) {
+        print("cd: ruta demasiado larga.\n", 0x0C);
+        return -1;
+    }
+    if (strcmp(vfs_cwd, "/") == 0 &&
+        (strcmp(target, "ram") == 0 || strcmp(target, "ram/") == 0)) {
+        target = "/ram";
+    } else if (strcmp(vfs_cwd, "/") == 0 &&
+               (strcmp(target, "disk") == 0 || strcmp(target, "disk/") == 0)) {
+        target = "/disk";
+    }
+    if (strcmp(target, "/") == 0) {
+        if (iso9660_is_ready() && iso9660_change_directory("/") <= 0) {
+            print("cd: directorio no encontrado.\n", 0x0C);
+            return -1;
+        }
+        vfs_set_cwd("/");
         return 0;
     }
-    if (strcmp(path, "/disk") == 0 || strcmp(path, "/disk/") == 0 ||
-        (strcmp(vfs_cwd, "/") == 0 &&
-         (strcmp(path, "disk") == 0 || strcmp(path, "disk/") == 0))) {
+
+    const char *subpath = "";
+    if (vfs_is_ram_path(target, &subpath)) {
+        if (!ramfs_is_directory(subpath)) {
+            print("cd: directorio no encontrado.\n", 0x0C);
+            return -1;
+        }
+        if (!vfs_set_cwd(target)) {
+            print("cd: ruta demasiado larga.\n", 0x0C);
+            return -1;
+        }
+        return 0;
+    }
+
+    if (strcmp(target, "/disk") == 0 || strcmp(target, "/disk/") == 0) {
         if (!ata_is_present()) {
             print("cd: /disk no disponible (sin ATA).\n", 0x0C);
             return -1;
         }
-        strcpy(vfs_cwd, "/disk");
+        vfs_set_cwd("/disk");
         return 0;
     }
-    if (iso9660_is_ready() && iso9660_change_directory(path) == 0) {
-        iso9660_get_current_path(vfs_cwd, sizeof(vfs_cwd));
+    if (vfs_path_is_under(target, "/disk")) {
+        print("cd: directorio no encontrado.\n", 0x0C);
+        return -1;
+    }
+    if (iso9660_is_ready() && iso9660_change_directory(target) > 0) {
+        char current_path[sizeof(vfs_cwd)];
+        if (!iso9660_get_current_path(current_path, sizeof(current_path)) ||
+            !vfs_set_cwd(current_path)) {
+            print("cd: ruta demasiado larga.\n", 0x0C);
+            return -1;
+        }
         return 0;
     }
     print("cd: directorio no encontrado.\n", 0x0C);
@@ -190,8 +293,9 @@ int vfs_ls(const char *path) {
         return 0;
     }
     if (vfs_is_ram_path(target, &sub)) {
-        ramfs_ls();
-        return 0;
+        if (ramfs_ls_directory(sub) == 0) return 0;
+        print("ls: directorio no encontrado en /ram.\n", 0x0C);
+        return -1;
     }
     if (strcmp(target, "/disk") == 0 || strncmp(target, "/disk/", 6) == 0) {
         return diskfs_ls();

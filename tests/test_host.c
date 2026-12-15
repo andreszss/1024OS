@@ -22,10 +22,21 @@ void host_strcpy(char *dest, const char *src) {
 static int found_test_file;
 static int found_test_directory;
 
+typedef struct {
+    int found_directory;
+    int found_file;
+} NestedEntryResults;
+
 static void check_ramfs_entry(const char *name, int is_dir, void *context) {
     (void)context;
     if (strcmp(name, "hello.txt") == 0 && !is_dir) found_test_file = 1;
     if (strcmp(name, "docs") == 0 && is_dir) found_test_directory = 1;
+}
+
+static void check_nested_entry(const char *name, int is_dir, void *context) {
+    NestedEntryResults *results = (NestedEntryResults *)context;
+    if (strcmp(name, "nested") == 0 && is_dir) results->found_directory = 1;
+    if (strcmp(name, "note.txt") == 0 && !is_dir) results->found_file = 1;
 }
 
 int main(void) {
@@ -33,12 +44,25 @@ int main(void) {
     assert(ramfs_touch("hello.txt") == 0);
     assert(ramfs_touch("hello.txt") == -1); /* duplicate */
     assert(ramfs_mkdir("docs") == 0);
+    assert(ramfs_mkdir("docs/nested") == 0);
+    assert(ramfs_touch("docs/nested/note.txt") == 0);
+    assert(ramfs_mkdir("missing/child") == -1);
+    assert(ramfs_touch("../escape") == -1);
     ramfs_visit_entries(check_ramfs_entry, 0);
     assert(found_test_file);
     assert(found_test_directory);
+    NestedEntryResults nested = {0, 0};
+    assert(ramfs_visit_directory("docs", check_nested_entry, &nested) == 0);
+    assert(nested.found_directory);
+    assert(ramfs_write("docs/nested/note.txt", "nested data") == 0);
+    assert(ramfs_visit_directory("docs/nested/", check_nested_entry, &nested) == 0);
+    assert(nested.found_file);
+    assert(ramfs_rm("docs") == -1);
     assert(ramfs_write("hello.txt", "1024OS!") == 0);
     assert(ramfs_read("hello.txt") == 0);
     assert(ramfs_read("missing.txt") == -1);
+    assert(ramfs_rm("docs/nested/note.txt") == 0);
+    assert(ramfs_rm("docs/nested") == 0);
     assert(ramfs_rm("hello.txt") == 0);
     assert(ramfs_read("hello.txt") == -1);
     assert(ramfs_rm("docs") == 0);

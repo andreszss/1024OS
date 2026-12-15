@@ -24,6 +24,79 @@
 
 int last_exit_status = 0;
 
+static int command_resolve_ramfs_path(const char *path, char *resolved) {
+    return vfs_resolve_ramfs_path(path, resolved, RAMFS_NAME_LEN);
+}
+
+typedef struct {
+    char path[RAMFS_NAME_LEN];
+    unsigned int depth;
+} RamfsTreeContext;
+
+static void command_tree_entry(const char *name, int is_dir, void *context) {
+    const RamfsTreeContext *parent = (const RamfsTreeContext *)context;
+    for (unsigned int i = 0; i < parent->depth; i++) print("  ", 0x07);
+    print("|-- ", 0x07);
+    print(name, is_dir ? 0x0B : 0x0F);
+    if (is_dir) print("/", 0x0B);
+    print("\n", 0x07);
+    if (!is_dir) return;
+
+    RamfsTreeContext child;
+    child.depth = parent->depth + 1;
+    unsigned int length = 0;
+    while (parent->path[length]) {
+        child.path[length] = parent->path[length];
+        length++;
+    }
+    if (length) child.path[length++] = '/';
+    for (unsigned int i = 0; name[i]; i++) {
+        if (length + 1 >= sizeof(child.path)) {
+            print("tree: ruta demasiado larga.\n", 0x0C);
+            return;
+        }
+        child.path[length++] = name[i];
+    }
+    child.path[length] = '\0';
+    if (ramfs_visit_directory(child.path, command_tree_entry, &child) != 0) {
+        print("tree: error leyendo directorio RAMFS.\n", 0x0C);
+    }
+}
+
+static int command_ramfs_tree(const char *path) {
+    char root[RAMFS_NAME_LEN];
+    root[0] = '\0';
+    if (path && *path && command_resolve_ramfs_path(path, root) != 0) {
+        print("tree: ruta invalida o demasiado larga.\n", 0x0C);
+        return 1;
+    }
+    if (!ramfs_is_directory(root)) {
+        print("tree: directorio no encontrado en /ram.\n", 0x0C);
+        return 1;
+    }
+
+    print("/ram", 0x0B);
+    if (*root) {
+        print("/", 0x07);
+        print(root, 0x0B);
+    }
+    print("\n", 0x07);
+
+    RamfsTreeContext context;
+    context.depth = 0;
+    unsigned int length = 0;
+    while (root[length]) {
+        context.path[length] = root[length];
+        length++;
+    }
+    context.path[length] = '\0';
+    if (ramfs_visit_directory(root, command_tree_entry, &context) != 0) {
+        print("tree: error leyendo directorio RAMFS.\n", 0x0C);
+        return 1;
+    }
+    return 0;
+}
+
 static void iso_print_entry(const Iso9660Entry *entry, void *context) {
     (void)context;
     print("  ", 0x07);
@@ -312,7 +385,9 @@ int parse_and_execute_single(char *cmd_buf) {
             print_set_capture(cap, 2048, &cap_len);
             int rc = parse_and_execute_single(cmd_buf);
             print_set_capture(0, 0, 0);
-            if (ramfs_write(target, cap) != 0) {
+            char ramfs_path[RAMFS_NAME_LEN];
+            if (command_resolve_ramfs_path(target, ramfs_path) != 0 ||
+                ramfs_write(ramfs_path, cap) != 0) {
                 print("Redireccion: error escribiendo en RAMFS.\n", 0x0C);
                 rc = 1;
             }
@@ -380,7 +455,8 @@ int parse_and_execute_single(char *cmd_buf) {
         if (pager_print_line("Archivos (ISO9660 y /ram):\n", 0x0B, &lines)) return 0;
         if (pager_print_line("  ls [ruta] / cd / pwd / cat <archivo>\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  less / head / wc / hexdump <archivo>\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  touch / mkdir / write / rm (en /ram)\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  touch / mkdir / write / rm / rmdir (en /ram)\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  tree [ruta]       muestra el arbol de /ram.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("Pipes y redireccion: cmd | less|head|wc , cmd > archivo\n", 0x07, &lines)) return 0;
         if (pager_print_line("Atajos: Tab (autocompletar), Flechas, Home/End, Del.\n", 0x07, &lines)) return 0;
         return 0;
@@ -517,7 +593,9 @@ int parse_and_execute_single(char *cmd_buf) {
         return 1;
     }
     else if (strncmp(cmd_buf, "touch ", 6) == 0) {
-        if (ramfs_touch(cmd_buf + 6) != 0) {
+        char path[RAMFS_NAME_LEN];
+        if (command_resolve_ramfs_path(cmd_buf + 6, path) != 0 ||
+            ramfs_touch(path) != 0) {
             print("touch: no se pudo crear archivo.\n", 0x0C);
             return 1;
         }
@@ -528,7 +606,9 @@ int parse_and_execute_single(char *cmd_buf) {
         return 1;
     }
     else if (strncmp(cmd_buf, "mkdir ", 6) == 0) {
-        if (ramfs_mkdir(cmd_buf + 6) != 0) {
+        char path[RAMFS_NAME_LEN];
+        if (command_resolve_ramfs_path(cmd_buf + 6, path) != 0 ||
+            ramfs_mkdir(path) != 0) {
             print("mkdir: no se pudo crear directorio.\n", 0x0C);
             return 1;
         }
@@ -547,7 +627,9 @@ int parse_and_execute_single(char *cmd_buf) {
             return 1;
         }
         *space = '\0';
-        if (ramfs_write(arg, space + 1) != 0) {
+        char path[RAMFS_NAME_LEN];
+        if (command_resolve_ramfs_path(arg, path) != 0 ||
+            ramfs_write(path, space + 1) != 0) {
             print("write: error escribiendo archivo.\n", 0x0C);
             return 1;
         }
@@ -558,7 +640,9 @@ int parse_and_execute_single(char *cmd_buf) {
         return 1;
     }
     else if (strncmp(cmd_buf, "ramcat ", 7) == 0) {
-        if (ramfs_read(cmd_buf + 7) != 0) {
+        char path[RAMFS_NAME_LEN];
+        if (command_resolve_ramfs_path(cmd_buf + 7, path) != 0 ||
+            ramfs_read(path) != 0) {
             print("ramcat: archivo no encontrado.\n", 0x0C);
             return 1;
         }
@@ -569,11 +653,32 @@ int parse_and_execute_single(char *cmd_buf) {
         return 1;
     }
     else if (strncmp(cmd_buf, "rm ", 3) == 0) {
-        if (ramfs_rm(cmd_buf + 3) != 0) {
-            print("rm: no encontrado.\n", 0x0C);
+        char path[RAMFS_NAME_LEN];
+        if (command_resolve_ramfs_path(cmd_buf + 3, path) != 0 ||
+            ramfs_rm(path) != 0) {
+            print("rm: no encontrado o directorio no vacio.\n", 0x0C);
             return 1;
         }
         return 0;
+    }
+    else if (strcmp(cmd_buf, "rmdir") == 0) {
+        print("Uso: rmdir <directorio>\n", 0x0E);
+        return 1;
+    }
+    else if (strncmp(cmd_buf, "rmdir ", 6) == 0) {
+        char path[RAMFS_NAME_LEN];
+        if (command_resolve_ramfs_path(cmd_buf + 6, path) != 0 ||
+            !*path || !ramfs_is_directory(path) || ramfs_rm(path) != 0) {
+            print("rmdir: directorio no encontrado o no vacio.\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "tree") == 0) {
+        return command_ramfs_tree("");
+    }
+    else if (strncmp(cmd_buf, "tree ", 5) == 0) {
+        return command_ramfs_tree(cmd_buf + 5);
     }
     else if (strcmp(cmd_buf, "ps") == 0) {
         task_list();
@@ -813,7 +918,7 @@ int parse_and_execute_single(char *cmd_buf) {
         const char *path = &cmd_buf[4];
         const char *cwd = vfs_get_cwd();
         if (vfs_is_ram_path(path, 0) || strncmp(path, "/disk/", 6) == 0 ||
-            strcmp(cwd, "/ram") == 0 || strcmp(cwd, "/disk") == 0) {
+            vfs_is_ram_path(cwd, 0) || strcmp(cwd, "/disk") == 0) {
             return vfs_cat(path) == 0 ? 0 : 1;
         }
         Iso9660Entry entry;

@@ -13,6 +13,10 @@ int ramfs_write(const char *name, const char *data);
 int ramfs_read(const char *name);
 int ramfs_rm(const char *name);
 void ramfs_ls(void);
+int ramfs_ls_directory(const char *path);
+int ramfs_is_directory(const char *path);
+int ramfs_visit_directory(const char *path, RamfsEntryVisitor visitor,
+                          void *context);
 void ramfs_visit_entries(RamfsEntryVisitor visitor, void *context);
 
 #endif
