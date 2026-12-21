@@ -1,7 +1,9 @@
 #include <sys/memory.h>
+#include <sys/fb.h>
 
 #define MULTIBOOT_BOOTLOADER_MAGIC 0x2BADB002
 #define MULTIBOOT_INFO_MEMORY_MAP (1u << 6)
+#define MULTIBOOT_INFO_FRAMEBUFFER_INFO (1u << 12)
 #define MAX_ADDRESSABLE_MEMORY (1ULL << 32)
 #define PAGE_SIZE 4096u
 #define FRAME_COUNT 1048576u
@@ -22,6 +24,29 @@ typedef struct __attribute__((packed)) {
     unsigned int symbols[4];
     unsigned int mmap_length;
     unsigned int mmap_addr;
+    unsigned int drives_length;
+    unsigned int drives_addr;
+    unsigned int config_table;
+    unsigned int boot_loader_name;
+    unsigned int apm_table;
+    unsigned int vbe_control_info;
+    unsigned int vbe_mode_info;
+    unsigned short vbe_mode;
+    unsigned short vbe_interface_seg;
+    unsigned short vbe_interface_off;
+    unsigned short vbe_interface_len;
+    unsigned long long framebuffer_addr;
+    unsigned int framebuffer_pitch;
+    unsigned int framebuffer_width;
+    unsigned int framebuffer_height;
+    unsigned char framebuffer_bpp;
+    unsigned char framebuffer_type;
+    unsigned char framebuffer_red_pos;
+    unsigned char framebuffer_red_size;
+    unsigned char framebuffer_green_pos;
+    unsigned char framebuffer_green_size;
+    unsigned char framebuffer_blue_pos;
+    unsigned char framebuffer_blue_size;
 } MultibootInfo;
 
 typedef struct __attribute__((packed)) {
@@ -102,6 +127,23 @@ void memory_init(unsigned int magic, unsigned int info_address) {
     if (magic != MULTIBOOT_BOOTLOADER_MAGIC || !info_address) return;
 
     const MultibootInfo *info = (const MultibootInfo *)info_address;
+    if (info->flags & MULTIBOOT_INFO_FRAMEBUFFER_INFO) {
+        FramebufferInfo fb;
+        fb.addr = info->framebuffer_addr;
+        fb.pitch = info->framebuffer_pitch;
+        fb.width = info->framebuffer_width;
+        fb.height = info->framebuffer_height;
+        fb.bpp = info->framebuffer_bpp;
+        fb.type = info->framebuffer_type;
+        fb.red_pos = info->framebuffer_red_pos;
+        fb.red_size = info->framebuffer_red_size;
+        fb.green_pos = info->framebuffer_green_pos;
+        fb.green_size = info->framebuffer_green_size;
+        fb.blue_pos = info->framebuffer_blue_pos;
+        fb.blue_size = info->framebuffer_blue_size;
+        fb_init(&fb);
+    }
+
     if (!(info->flags & MULTIBOOT_INFO_MEMORY_MAP) || !info->mmap_length || !info->mmap_addr) return;
     if (!validate_memory_map(info)) return;
 

@@ -3,3 +3,5 @@
 *.o
 /1024
 /iso/1024
+src/uefi/bootx64.elf
+src/uefi/BOOTX64.EFI

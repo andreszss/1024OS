@@ -20,6 +20,7 @@
 #include <sys/task.h>
 #include <sys/vfs.h>
 #include <sys/vga.h>
+#include <sys/fb.h>
 #include <sys/sysrecurses.h>
 
 int last_exit_status = 0;
@@ -830,6 +831,10 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "vgaui") == 0) {
+        if (fb_is_active()) {
+            print("vgaui: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
+            return 1;
+        }
         vga_enter_mode13h();
         vga_clear(1);
         vga_fill_rect(20, 20, 280, 160, 7);
@@ -863,6 +868,10 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "vgademo") == 0) {
+        if (fb_is_active()) {
+            print("vgademo: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
+            return 1;
+        }
         vga_enter_mode13h();
         for (int y = 0; y < VGA_HEIGHT; y++) {
             for (int x = 0; x < VGA_WIDTH; x++) {
@@ -881,6 +890,10 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "vgatest") == 0) {
+        if (fb_is_active()) {
+            print("vgatest: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
+            return 1;
+        }
         vga_enter_mode13h();
         vga_clear(1); /* blue */
         vga_fill_rect(40, 30, 240, 140, 15); /* white box */
@@ -1137,7 +1150,18 @@ int parse_and_execute_single(char *cmd_buf) {
         } else {
             print(" desconocida (sin mapa Multiboot)\n", 0x0C);
         }
-        print("Pantalla:      VGA Text Mode\n", 0x0F);
+        if (fb_is_active()) {
+            unsigned int fb_w = 0, fb_h = 0;
+            unsigned char fb_bpp = 0;
+            char num[12];
+            fb_get_info(&fb_w, &fb_h, &fb_bpp);
+            print("Pantalla:      UEFI GOP ", 0x0F);
+            itoa((int)fb_w, num); print(num, 0x0F); print("x", 0x0F);
+            itoa((int)fb_h, num); print(num, 0x0F); print("x", 0x0F);
+            itoa((int)fb_bpp, num); print(num, 0x0F); print("\n", 0x0F);
+        } else {
+            print("Pantalla:      VGA Text Mode\n", 0x0F);
+        }
         print("Arch:          i386 (x86)\n", 0x0F);
         return 0;
     }

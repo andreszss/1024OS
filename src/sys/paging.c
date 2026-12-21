@@ -1,5 +1,6 @@
 #include <sys/paging.h>
 #include <sys/memory.h>
+#include <sys/fb.h>
 
 static unsigned int *page_directory = 0;
 static int paging_active = 0;
@@ -25,6 +26,8 @@ void paging_init(void) {
         }
         page_directory[pd_idx] = pt_phys | 0x07;
     }
+
+    fb_map_pages(page_directory);
 
     asm volatile("mov %0, %%cr3" : : "r"(pd_phys) : "memory");
     unsigned int cr0;

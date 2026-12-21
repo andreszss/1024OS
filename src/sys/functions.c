@@ -1,5 +1,6 @@
 #include <sys/functions.h>
 #include <sys/cpu.h>
+#include <sys/fb.h>
 #include <sys/screen.h>
 #include <sys/sysrecurses.h>
 
@@ -35,9 +36,13 @@ void beep(int duracion_ms) {
 }
 
 void clear_screen(void) {
-    for (int i = 0; i < 80 * 25 * 2; i += 2) {
-        video_memory[i] = ' ';
-        video_memory[i + 1] = 0x07;
+    if (fb_is_active()) {
+        fb_clear(0x07);
+    } else {
+        for (int i = 0; i < 80 * 25 * 2; i += 2) {
+            video_memory[i] = ' ';
+            video_memory[i + 1] = 0x07;
+        }
     }
     term_x = 0;
     term_y = 0;
@@ -78,9 +83,13 @@ void put_char(char c, unsigned char color) {
             term_x = 0;
             term_y++;
         }
-        int index = (term_y * 80 + term_x) * 2;
-        video_memory[index] = c;
-        video_memory[index + 1] = color;
+        if (fb_is_active()) {
+            fb_put_cell(term_x, term_y, c, color);
+        } else {
+            int index = (term_y * 80 + term_x) * 2;
+            video_memory[index] = c;
+            video_memory[index + 1] = color;
+        }
         term_x++;
         if (term_x >= 80) {
             term_x = 0;

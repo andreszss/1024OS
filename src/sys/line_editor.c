@@ -1,5 +1,6 @@
 #include <sys/line_editor.h>
 #include <sys/commands.h>
+#include <sys/fb.h>
 #include <sys/functions.h>
 #include <sys/screen.h>
 #include <sys/sysrecurses.h>
@@ -62,9 +63,13 @@ static void clear_current_command_line(void) {
     while (buffer_idx > 0) {
         buffer_idx--;
         move_screen_cursor_back(1);
-        unsigned int cell = (unsigned int)(term_y * 80 + term_x) * 2;
-        video_memory[cell] = ' ';
-        video_memory[cell + 1] = 0x07;
+        if (fb_is_active()) {
+            fb_put_cell(term_x, term_y, ' ', 0x07);
+        } else {
+            unsigned int cell = (unsigned int)(term_y * 80 + term_x) * 2;
+            video_memory[cell] = ' ';
+            video_memory[cell + 1] = 0x07;
+        }
     }
     line_cursor = 0;
     command_buffer[0] = '\0';

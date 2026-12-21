@@ -23,7 +23,7 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
 - **CPU:** Intel 80386 (i386)
 - **RAM:** 2MB (o hasta menos)
 - Al menos un **CD de 1MB** (no hemos probado usar el sistema con un pendrive, ni disquete.)
-- **BIOS:** Legacy (UEFI no funciona)
+- **Firmware:** Legacy BIOS y UEFI x86_64 (ISO hibrida)
 - **Monitor:** Compatible con VGA
 
 ---
@@ -111,10 +111,19 @@ Instala QEMU en Gentoo con `doas emerge -av qemu`. Después puedes compilar y ej
 $ make run
 ```
 
+Para iniciar con UEFI (OVMF):
+
+```shell
+$ make run-uefi
+```
+
+Puedes indicar otra ruta de firmware con `OVMF_CODE=/ruta/a/OVMF_CODE.fd make run-uefi` o ajustar la memoria con `QEMU_UEFI_MEMORY=128M`.
+
 Para iniciar QEMU detenido y escuchar conexiones de GDB:
 
 ```shell
 $ make debug
+$ make debug-uefi
 ```
 
 ---
