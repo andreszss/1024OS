@@ -14,5 +14,7 @@ void vga_set_palette_entry(unsigned char index, unsigned char red,
 void vga_fill_rect(int x, int y, int w, int h, unsigned char color);
 void vga_draw_char(int x, int y, char c, unsigned char fg);
 void vga_draw_string(int x, int y, const char *str, unsigned char fg);
+void vga_draw_char_small(int x, int y, char c, unsigned char fg);
+void vga_draw_string_small(int x, int y, const char *str, unsigned char fg);
 
 #endif

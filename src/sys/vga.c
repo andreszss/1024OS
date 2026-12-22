@@ -153,3 +153,37 @@ void vga_draw_string(int x, int y, const char *str, unsigned char fg) {
         str++;
     }
 }
+
+void vga_draw_char_small(int x, int y, char c, unsigned char fg) {
+    if (!font_saved) return;
+    const unsigned char *glyph = &saved_font[(unsigned char)c * 32];
+    for (int row = 0; row < 8; row++) {
+        unsigned char bits = glyph[row * 2];
+        for (int col = 0; col < 6; col++) {
+            int first_source_col = col * 8 / 6;
+            int last_source_col = (col + 1) * 8 / 6;
+            for (int source_col = first_source_col;
+                 source_col < last_source_col; source_col++) {
+                if (bits & (0x80 >> source_col)) {
+                    vga_put_pixel(x + col, y + row, fg);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+void vga_draw_string_small(int x, int y, const char *str,
+                           unsigned char fg) {
+    int cx = x;
+    while (*str) {
+        if (*str == '\n') {
+            cx = x;
+            y += 9;
+        } else {
+            vga_draw_char_small(cx, y, *str, fg);
+            cx += 6;
+        }
+        str++;
+    }
+}

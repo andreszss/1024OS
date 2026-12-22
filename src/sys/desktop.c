@@ -8,11 +8,13 @@
 #include <sys/ramfs.h>
 #include <sys/sysrecurses.h>
 
-#define DESKTOP_TASKBAR_Y 184
+#define DESKTOP_TASKBAR_Y 180
 #define DESKTOP_WINDOW_COUNT 6
 #define DESKTOP_NOTE_CAPACITY 512
 #define DESKTOP_SHELL_CAPACITY 768
 #define DESKTOP_SHELL_INPUT 64
+#define DESKTOP_SHELL_COLUMNS 42
+#define DESKTOP_SHELL_ROWS 11
 
 enum {
     DESKTOP_PROGRAM_MANAGER,
@@ -63,13 +65,13 @@ static const char *taskbar_titles[DESKTOP_WINDOW_COUNT] = {
 
 static void desktop_apply_theme(void) {
     if (desktop_theme) {
-        vga_set_palette_entry(1, 0, 96, 72);
-        vga_set_palette_entry(3, 32, 48, 40);
-        vga_set_palette_entry(8, 24, 48, 40);
+        vga_set_palette_entry(1, 0, 72, 0);
+        vga_set_palette_entry(3, 24, 80, 40);
+        vga_set_palette_entry(8, 48, 48, 48);
     } else {
-        vga_set_palette_entry(1, 0, 0, 170);
-        vga_set_palette_entry(3, 0, 0, 170);
-        vga_set_palette_entry(8, 85, 85, 85);
+        vga_set_palette_entry(1, 0, 0, 128);
+        vga_set_palette_entry(3, 0, 112, 128);
+        vga_set_palette_entry(8, 80, 80, 80);
     }
 }
 
@@ -84,7 +86,11 @@ static void draw_button(int x, int y, int width, int height,
     vga_fill_rect(x, y, 1, height, 15);
     vga_fill_rect(x, y + height - 1, width, 1, 8);
     vga_fill_rect(x + width - 1, y, 1, height, 8);
-    vga_draw_string(x + 4, y + 2, label, 0);
+    if (height <= 18) {
+        vga_draw_string_small(x + 4, y + (height - 8) / 2, label, 0);
+    } else {
+        vga_draw_string(x + 4, y + 2, label, 0);
+    }
 }
 
 static void window_raise(int type) {
@@ -103,10 +109,13 @@ static void window_raise(int type) {
 static void window_open(int type) {
     DesktopWindow *window = &windows[type];
     if (!window->open) {
-        window->x = type == DESKTOP_PROGRAM_MANAGER ? 54 : 34;
-        window->y = 20 + (type == DESKTOP_PROGRAM_MANAGER ? 0 : type * 5);
-        window->width = type == DESKTOP_PROGRAM_MANAGER ? 258 : 252;
-        window->height = 142;
+        window->x = type == DESKTOP_SHELL ? 18 :
+                    type == DESKTOP_PROGRAM_MANAGER ? 54 : 34;
+        window->y = type == DESKTOP_SHELL ? 8 :
+                    type == DESKTOP_PROGRAM_MANAGER ? 10 : 12 + type * 4;
+        window->width = type == DESKTOP_SHELL ? 284 :
+                        type == DESKTOP_PROGRAM_MANAGER ? 258 : 252;
+        window->height = type == DESKTOP_SHELL ? 164 : 142;
         window->open = 1;
         if (type == DESKTOP_NOTEPAD && !notepad_length) {
             unsigned int loaded_size;
@@ -151,6 +160,70 @@ static void window_close(int type) {
     }
 }
 
+static void shell_draw_output_line(int row, unsigned int first_row,
+                                   const char *line, int x, int y) {
+    if (row >= (int)first_row &&
+        row < (int)first_row + DESKTOP_SHELL_ROWS) {
+        vga_draw_string_small(x, y + (row - (int)first_row) * 9, line, 10);
+    }
+}
+
+static void shell_draw_output(const DesktopWindow *window) {
+    char line[DESKTOP_SHELL_COLUMNS + 1];
+    unsigned int total_rows = 0;
+    unsigned int column = 0;
+    for (unsigned int i = 0; shell_output[i]; i++) {
+        if (shell_output[i] == '\n') {
+            total_rows++;
+            column = 0;
+        } else if (column == DESKTOP_SHELL_COLUMNS) {
+            total_rows++;
+            column = 1;
+        } else {
+            column++;
+        }
+    }
+    if (column || !total_rows) total_rows++;
+
+    unsigned int first_row = total_rows > DESKTOP_SHELL_ROWS
+                                 ? total_rows - DESKTOP_SHELL_ROWS : 0;
+    int row = 0;
+    column = 0;
+    int text_x = window->x + 10;
+    int text_y = window->y + 34;
+    for (unsigned int i = 0; shell_output[i]; i++) {
+        char character = shell_output[i];
+        if (character == '\n' || column == DESKTOP_SHELL_COLUMNS) {
+            line[column] = '\0';
+            shell_draw_output_line(row++, first_row, line, text_x, text_y);
+            column = 0;
+            if (character == '\n') continue;
+        }
+        line[column++] = character;
+    }
+    if (column || !row) {
+        line[column] = '\0';
+        shell_draw_output_line(row, first_row, line, text_x, text_y);
+    }
+
+    int track_y = text_y;
+    int track_height = DESKTOP_SHELL_ROWS * 9 - 2;
+    int thumb_height = total_rows > DESKTOP_SHELL_ROWS
+                           ? track_height * DESKTOP_SHELL_ROWS / total_rows
+                           : track_height;
+    if (thumb_height < 7) thumb_height = 7;
+    int scroll_range = total_rows > DESKTOP_SHELL_ROWS
+                           ? (int)(total_rows - DESKTOP_SHELL_ROWS) : 0;
+    int thumb_y = scroll_range
+                      ? track_y + (track_height - thumb_height) *
+                                     (int)first_row / scroll_range
+                      : track_y;
+    vga_fill_rect(window->x + window->width - 11, track_y, 3,
+                  track_height, 8);
+    vga_fill_rect(window->x + window->width - 12, thumb_y, 5,
+                  thumb_height, 15);
+}
+
 static void draw_window_content(int type, const DesktopWindow *window) {
     int x = window->x;
     int y = window->y;
@@ -163,7 +236,7 @@ static void draw_window_content(int type, const DesktopWindow *window) {
         draw_button(x + 17, y + 43, 102, 32, "File Manager");
         draw_button(x + 136, y + 43, 102, 32, "Shell");
         draw_button(x + 17, y + 82, 102, 32, "Notepad");
-        draw_button(x + 136, y + 82, 102, 32, "Control Panel");
+        draw_button(x + 136, y + 82, 102, 32, "Control");
         vga_draw_string(x + 17, y + 120, "ESC/Q exit  TAB next  M min", 8);
     } else if (type == DESKTOP_FILE_MANAGER) {
         vga_draw_string(x + 12, y + 24, "Name", 1);
@@ -224,37 +297,21 @@ static void draw_window_content(int type, const DesktopWindow *window) {
         vga_draw_string(x + 16, y + 80, "ESC or Q returns to the shell.", 0);
         vga_draw_string(x + 16, y + 108, "No extra framebuffer allocated.", 8);
     } else if (type == DESKTOP_SHELL) {
-        vga_fill_rect(x + 9, y + 22, window->width - 18,
-                      window->height - 31, 0);
-        unsigned int line_starts[7];
-        unsigned int line_count = 0;
-        line_starts[line_count++] = 0;
-        for (unsigned int i = 0; shell_output[i]; i++) {
-            if (shell_output[i] == '\n' || i - line_starts[line_count - 1] >= 28) {
-                if (line_count < 7) line_starts[line_count++] = i + 1;
-                else {
-                    for (int j = 0; j < 6; j++) line_starts[j] = line_starts[j + 1];
-                    line_starts[6] = i + 1;
-                }
-            }
-        }
-        for (unsigned int row = 0; row < line_count && row < 6; row++) {
-            unsigned int start = line_starts[row];
-            char output_line[29];
-            unsigned int column = 0;
-            while (shell_output[start] && shell_output[start] != '\n' &&
-                   column < sizeof(output_line) - 1) {
-                output_line[column++] = shell_output[start++];
-            }
-            output_line[column] = '\0';
-            vga_draw_string(x + 12, y + 24 + (int)row * 16, output_line, 10);
-        }
-        vga_draw_string(x + 12, y + 119, "> ", 14);
-        unsigned int input_start = shell_input_length > 25
-                                       ? shell_input_length - 25 : 0;
-        vga_draw_string(x + 28, y + 119, shell_input + input_start, 15);
-        vga_fill_rect(x + 28 + (int)(shell_input_length - input_start) * 8,
-                      y + 134, 6, 1, 15);
+        vga_fill_rect(x + 7, y + 21, window->width - 14,
+                      window->height - 29, 0);
+        vga_fill_rect(x + 8, y + 22, window->width - 16, 11, 1);
+        vga_draw_string_small(x + 11, y + 24,
+                              "1024OS COMMAND SHELL  |  /", 15);
+        shell_draw_output(window);
+        vga_fill_rect(x + 8, y + 141, window->width - 16, 1, 8);
+        vga_fill_rect(x + 8, y + 143, window->width - 16, 14, 0);
+        vga_draw_string_small(x + 11, y + 146, "$", 14);
+        unsigned int input_start = shell_input_length > 41
+                                       ? shell_input_length - 41 : 0;
+        vga_draw_string_small(x + 23, y + 146,
+                              shell_input + input_start, 15);
+        vga_fill_rect(x + 23 + (int)(shell_input_length - input_start) * 6,
+                      y + 155, 5, 1, 15);
     }
 }
 
@@ -266,56 +323,94 @@ static void draw_window(int type) {
     int height = window->height;
     unsigned char title_color = type == active_window ? 1 : 8;
 
-    vga_fill_rect(x + 3, y + 3, width, height, 0);
+    vga_fill_rect(x + 4, y + 4, width, height, 0);
     vga_fill_rect(x, y, width, height, 7);
     vga_fill_rect(x, y, width, 1, 15);
     vga_fill_rect(x, y, 1, height, 15);
     vga_fill_rect(x, y + height - 1, width, 1, 0);
     vga_fill_rect(x + width - 1, y, 1, height, 0);
-    vga_fill_rect(x + 2, y + 2, width - 4, 13, title_color);
-    vga_draw_string(x + 6, y + 3, window_titles[type], 15);
-    draw_button(x + width - 30, y + 3, 10, 10, "-");
-    draw_button(x + width - 16, y + 3, 10, 10, "X");
+    vga_fill_rect(x + 2, y + 2, width - 4, 16, title_color);
+    if (type == active_window) {
+        vga_fill_rect(x + 2, y + 2, width - 4, 2, 9);
+    }
+    vga_draw_string_small(x + 6, y + 5, window_titles[type], 15);
+    draw_button(x + width - 31, y + 4, 12, 12, "_");
+    draw_button(x + width - 16, y + 4, 12, 12, "x");
     draw_window_content(type, window);
 }
 
 static void draw_desktop_icon(int y, int type, const char *label) {
-    vga_fill_rect(13, y, 16, 13, 7);
-    vga_fill_rect(13, y, 16, 2, 15);
-    vga_fill_rect(13, y, 2, 13, 15);
-    vga_fill_rect(15, y + 3, 12, 8, type == DESKTOP_FILE_MANAGER ? 14 : 1);
-    vga_draw_string(4, y + 15, label, 15);
+    vga_fill_rect(10, y + 2, 21, 17, 8);
+    vga_fill_rect(9, y + 1, 21, 16, 15);
+    vga_fill_rect(11, y + 3, 17, 12,
+                  type == DESKTOP_FILE_MANAGER ? 14 : 1);
+    if (type == DESKTOP_NOTEPAD) {
+        vga_fill_rect(14, y + 5, 10, 1, 15);
+        vga_fill_rect(14, y + 8, 10, 1, 15);
+        vga_fill_rect(14, y + 11, 7, 1, 15);
+    } else if (type == DESKTOP_SHELL) {
+        vga_draw_string_small(13, y + 5, ">_", 15);
+    } else if (type == DESKTOP_CONTROL_PANEL) {
+        vga_fill_rect(16, y + 5, 7, 7, 14);
+        vga_fill_rect(18, y + 4, 3, 9, 8);
+        vga_fill_rect(15, y + 7, 9, 3, 8);
+    }
+    vga_draw_string_small(4, y + 20, label, 15);
 }
 
 static void draw_start_menu(void) {
-    vga_fill_rect(2, 107, 96, 76, 0);
-    vga_fill_rect(3, 108, 92, 73, 7);
-    vga_fill_rect(3, 120, 92, 1, 15);
-    vga_fill_rect(3, 108, 1, 73, 15);
-    vga_draw_string(9, 110, "Programs", 0);
-    vga_draw_string(9, 122, "Files", 0);
-    vga_draw_string(9, 134, "Notepad", 0);
-    vga_draw_string(9, 146, "Control", 0);
-    vga_draw_string(9, 158, "About", 0);
-    vga_draw_string(9, 170, "Shell", 0);
+    vga_fill_rect(2, 91, 100, 88, 0);
+    vga_fill_rect(3, 92, 96, 84, 7);
+    vga_fill_rect(3, 92, 15, 84, 1);
+    vga_draw_string_small(5, 99, "OS", 15);
+    vga_fill_rect(21, 96, 74, 1, 8);
+    vga_draw_string_small(25, 99, "Programs", 0);
+    vga_draw_string_small(25, 111, "Files", 0);
+    vga_draw_string_small(25, 123, "Notepad", 0);
+    vga_draw_string_small(25, 135, "Control Panel", 0);
+    vga_draw_string_small(25, 147, "About", 0);
+    vga_draw_string_small(25, 159, "Shell", 0);
 }
 
 static void draw_taskbar(void) {
-    vga_fill_rect(0, DESKTOP_TASKBAR_Y, VGA_WIDTH, 16, 7);
+    vga_fill_rect(0, DESKTOP_TASKBAR_Y, VGA_WIDTH,
+                  VGA_HEIGHT - DESKTOP_TASKBAR_Y, 7);
     vga_fill_rect(0, DESKTOP_TASKBAR_Y, VGA_WIDTH, 1, 15);
-    draw_button(3, 186, 37, 12, "Start");
+    draw_button(2, 182, 38, 15, "Start");
 
-    int button_x = 44;
+    int button_x = 42;
     for (int i = 0; i < window_count; i++) {
         int type = z_order[i];
         if (!windows[type].open) continue;
-        draw_button(button_x, 186, 42, 12, taskbar_titles[type]);
+        draw_button(button_x, 182, 36, 15, taskbar_titles[type]);
         if (type == active_window && !windows[type].minimized) {
-            vga_fill_rect(button_x + 2, 196, 38, 1, 1);
+            vga_fill_rect(button_x + 2, 195, 32, 1, 1);
         }
-        button_x += 43;
+        button_x += 38;
     }
-    vga_draw_string(270, 188, "1024OS", 1);
+    vga_fill_rect(275, 182, 42, 15, 8);
+    vga_fill_rect(275, 182, 42, 1, 15);
+    vga_draw_string_small(282, 186, "1024", 0);
+}
+
+static void draw_desktop_wallpaper(void) {
+    vga_fill_rect(0, 0, VGA_WIDTH, DESKTOP_TASKBAR_Y, 3);
+    for (int y = 0; y < 112; y += 16) {
+        vga_fill_rect(0, y, VGA_WIDTH, 1, y < 48 ? 11 : 9);
+    }
+    vga_fill_rect(222, 20, 34, 1, 11);
+    vga_fill_rect(214, 21, 50, 5, 11);
+    vga_fill_rect(223, 26, 34, 1, 11);
+    vga_fill_rect(55, 53, 38, 1, 11);
+    vga_fill_rect(45, 54, 60, 5, 11);
+    vga_fill_rect(56, 59, 38, 1, 11);
+    for (int y = 98; y < DESKTOP_TASKBAR_Y; y += 2) {
+        int hill_width = (y - 96) / 2;
+        vga_fill_rect(0, y, 120 + hill_width, 1, 2);
+        vga_fill_rect(205 - hill_width / 2, y, 115 + hill_width / 2, 1, 10);
+    }
+    vga_fill_rect(0, 157, VGA_WIDTH, 2, 2);
+    vga_fill_rect(0, 167, VGA_WIDTH, 1, 10);
 }
 
 static void draw_pointer_at(int x, int y) {
@@ -327,12 +422,12 @@ static void draw_pointer_at(int x, int y) {
 }
 
 static void desktop_draw(void) {
-    vga_clear(3);
-    draw_desktop_icon(15, DESKTOP_FILE_MANAGER, "Files");
-    draw_desktop_icon(50, DESKTOP_NOTEPAD, "Notes");
-    draw_desktop_icon(85, DESKTOP_CONTROL_PANEL, "Setup");
-    draw_desktop_icon(120, DESKTOP_ABOUT, "About");
-    draw_desktop_icon(155, DESKTOP_SHELL, "Shell");
+    draw_desktop_wallpaper();
+    draw_desktop_icon(5, DESKTOP_FILE_MANAGER, "Files");
+    draw_desktop_icon(39, DESKTOP_NOTEPAD, "Notes");
+    draw_desktop_icon(73, DESKTOP_CONTROL_PANEL, "Setup");
+    draw_desktop_icon(107, DESKTOP_ABOUT, "About");
+    draw_desktop_icon(141, DESKTOP_SHELL, "Shell");
 
     for (int i = 0; i < window_count; i++) {
         int type = z_order[i];
@@ -357,12 +452,13 @@ static int window_at(int x, int y) {
 
 static void desktop_click(int x, int y) {
     if (y >= DESKTOP_TASKBAR_Y) {
-        if (x < 42) {
+        if (x < 40) {
             start_menu_open = !start_menu_open;
             return;
         }
-        int button = (x - 44) / 43;
-        if (x >= 44 && button < window_count) {
+        int button = (x - 42) / 38;
+        if (x >= 42 && x < 270 && (x - 42) % 38 < 36 &&
+            button < window_count) {
             int type = z_order[button];
             if (windows[type].minimized || type != active_window) {
                 window_open(type);
@@ -373,8 +469,8 @@ static void desktop_click(int x, int y) {
         return;
     }
 
-    if (start_menu_open && point_in_rect(x, y, 3, 108, 92, 73)) {
-        int item = (y - 108) / 12;
+    if (start_menu_open && point_in_rect(x, y, 21, 96, 75, 72)) {
+        int item = (y - 96) / 12;
         if (item == 0) window_open(DESKTOP_PROGRAM_MANAGER);
         else if (item == 1) window_open(DESKTOP_FILE_MANAGER);
         else if (item == 2) window_open(DESKTOP_NOTEPAD);
@@ -390,18 +486,18 @@ static void desktop_click(int x, int y) {
         DesktopWindow *window = &windows[type];
         window_raise(type);
         if (point_in_rect(x, y, window->x + window->width - 16,
-                          window->y + 3, 10, 10)) {
+                          window->y + 4, 12, 12)) {
             window_close(type);
             dragging_window = -1;
             return;
         }
-        if (point_in_rect(x, y, window->x + window->width - 30,
-                          window->y + 3, 10, 10)) {
+        if (point_in_rect(x, y, window->x + window->width - 31,
+                          window->y + 4, 12, 12)) {
             window_minimize(type);
             dragging_window = -1;
             return;
         }
-        if (y < window->y + 15) {
+        if (y < window->y + 20) {
             dragging_window = type;
             return;
         }
@@ -432,18 +528,16 @@ static void desktop_click(int x, int y) {
         return;
     }
 
-    if (x < 42) {
-        if (point_in_rect(x, y, 4, 15, 36, 34)) {
-            window_open(DESKTOP_FILE_MANAGER);
-        } else if (point_in_rect(x, y, 4, 50, 36, 34)) {
-            window_open(DESKTOP_NOTEPAD);
-        } else if (point_in_rect(x, y, 4, 85, 36, 34)) {
-            window_open(DESKTOP_CONTROL_PANEL);
-        } else if (point_in_rect(x, y, 4, 120, 36, 34)) {
-            window_open(DESKTOP_ABOUT);
-        } else if (point_in_rect(x, y, 4, 155, 36, 28)) {
-            window_open(DESKTOP_SHELL);
-        }
+    if (point_in_rect(x, y, 4, 5, 34, 29)) {
+        window_open(DESKTOP_FILE_MANAGER);
+    } else if (point_in_rect(x, y, 4, 39, 34, 29)) {
+        window_open(DESKTOP_NOTEPAD);
+    } else if (point_in_rect(x, y, 4, 73, 34, 29)) {
+        window_open(DESKTOP_CONTROL_PANEL);
+    } else if (point_in_rect(x, y, 4, 107, 34, 29)) {
+        window_open(DESKTOP_ABOUT);
+    } else if (point_in_rect(x, y, 4, 141, 34, 29)) {
+        window_open(DESKTOP_SHELL);
     }
     start_menu_open = 0;
 }
