@@ -86,10 +86,8 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
  $ pacman -S mingw-w64-i686-toolchain nasm make xorriso
  ```
 
-En Windows de 32 bits, `make` detecta el host y genera solo una ISO BIOS.
-En Windows de 64 bits, instala también `mingw-w64-x86_64-toolchain` y ejecuta
-`make` desde **MSYS2 MINGW32** para generar una ISO híbrida BIOS + UEFI. En
-Linux se genera una ISO híbrida BIOS + UEFI.
+En Windows, `make` genera solo una ISO BIOS, tanto en hosts de 32 como de 64
+bits. Linux genera una ISO híbrida BIOS + UEFI.
 
 ---
 
