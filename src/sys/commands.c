@@ -20,6 +20,7 @@
 #include <sys/task.h>
 #include <sys/vfs.h>
 #include <sys/vga.h>
+#include <sys/desktop.h>
 #include <sys/fb.h>
 #include <sys/sysrecurses.h>
 
@@ -436,7 +437,7 @@ int parse_and_execute_single(char *cmd_buf) {
         print("Comandos de depuracion:\n", 0x0E);
         print("  memtest / heaptest / irqtest\n", 0x0F);
         print("  syscalltest / ring3test / elftest\n", 0x0F);
-        print("  vgatest / vgademo / vgaui / diskinfo\n", 0x0F);
+        print("  vgatest / vgademo / vgaui / desktop-test / diskinfo\n", 0x0F);
         print("  dmesg / log / faulttest\n", 0x0F);
         return 0;
     }
@@ -865,6 +866,14 @@ int parse_and_execute_single(char *cmd_buf) {
             pit_sleep_ms(16);
         }
         vga_exit_to_text();
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "desktop-test") == 0) {
+        if (fb_is_active()) {
+            print("desktop-test: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
+            return 1;
+        }
+        desktop_test();
         return 0;
     }
     else if (strcmp(cmd_buf, "vgademo") == 0) {
