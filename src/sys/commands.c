@@ -643,7 +643,6 @@ int parse_and_execute_single(char *cmd_buf) {
     if (strcmp(cmd_buf, "help games") == 0) {
         print("Juegos:\n", 0x0E);
         print("  tetris   juega Tetris en VGA Mode 13h.\n", 0x0F);
-        print("  Controles: flechas mover/rotar, espacio caer, P pausa, Q salir.\n", 0x07);
         return 0;
     }
     if (strcmp(cmd_buf, "tetris") == 0) {
@@ -661,6 +660,7 @@ int parse_and_execute_single(char *cmd_buf) {
         if (pager_print_line("  loadkeys <us|es>  cambia distribucion de teclado.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  fetch / uname / whoami / credits\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  help variables    lista variables de entorno.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  help games        lista los juegos disponibles.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("Utilidades y reloj:\n", 0x0A, &lines)) return 0;
         if (pager_print_line("  echo / calc / date / settime / beep\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  reboot / poweroff\n", 0x0F, &lines)) return 0;

@@ -7,9 +7,9 @@
 #include <sys/vga.h>
 
 #define TETRIS_WIDTH 10
-#define TETRIS_HEIGHT 16
+#define TETRIS_HEIGHT 20
 #define TETRIS_CELL 8
-#define TETRIS_BOARD_X 72
+#define TETRIS_BOARD_X 108
 #define TETRIS_BOARD_Y 20
 #define TETRIS_DROP_TICKS 45
 
@@ -99,32 +99,39 @@ static void draw_static_screen(void) {
     vga_fill_rect(TETRIS_BOARD_X, TETRIS_BOARD_Y,
                   TETRIS_WIDTH * TETRIS_CELL,
                   TETRIS_HEIGHT * TETRIS_CELL, 0);
-    vga_draw_string(14, 16, "1024OS TETRIS", 14);
-    vga_draw_string(14, 48, "ARROWS MOVE", 7);
-    vga_draw_string(14, 64, "UP ROTATE", 7);
-    vga_draw_string(14, 80, "SPACE DROP", 7);
-    vga_draw_string(14, 96, "P PAUSE", 7);
-    vga_draw_string(14, 112, "Q / ESC EXIT", 7);
-    vga_draw_string(166, 35, "SCORE", 11);
-    vga_draw_string(166, 75, "LINES", 11);
+    vga_draw_string(12, 12, "TETRIS", 14);
+    vga_draw_string(198, 24, "SCORE", 11);
+    vga_draw_string(198, 64, "LINES", 11);
+    vga_draw_string(198, 112, "ARROWS: MOVE", 7);
+    vga_draw_string(198, 128, "UP: ROTATE", 7);
+    vga_draw_string(198, 144, "DOWN: SOFT DROP", 7);
+    vga_draw_string(198, 160, "SPACE: DROP", 7);
+    vga_draw_string(198, 176, "P: PAUSE", 7);
+    vga_draw_string(12, 176, "Q/ESC: EXIT", 7);
 }
 
 static void draw_status(void) {
     char number[12];
-    vga_fill_rect(164, 49, 80, 16, 0);
+    vga_fill_rect(196, 40, 120, 16, 0);
     itoa(score, number);
-    vga_draw_string(166, 51, number, 15);
-    vga_fill_rect(164, 89, 80, 16, 0);
+    vga_draw_string(198, 40, number, 15);
+    vga_fill_rect(196, 80, 120, 16, 0);
     itoa(lines_cleared, number);
-    vga_draw_string(166, 91, number, 15);
-    vga_fill_rect(164, 120, 80, 16, 0);
-    if (paused) vga_draw_string(166, 124, "PAUSED", 14);
-    if (game_over) {
-        vga_fill_rect(164, 116, 150, 32, 4);
-        vga_draw_string(174, 120, "GAME OVER", 15);
-        vga_draw_string(166, 136, "Q / ESC TO EXIT", 15);
-    }
+    vga_draw_string(198, 80, number, 15);
     draw_board();
+    if (game_over) {
+        vga_fill_rect(TETRIS_BOARD_X + 1, TETRIS_BOARD_Y + 64,
+                      TETRIS_WIDTH * TETRIS_CELL - 2, 36, 4);
+        vga_draw_string(TETRIS_BOARD_X + 4, TETRIS_BOARD_Y + 68,
+                        "GAME OVER", 15);
+        vga_draw_string(TETRIS_BOARD_X + 12, TETRIS_BOARD_Y + 84,
+                        "Q / ESC", 15);
+    } else if (paused) {
+        vga_fill_rect(TETRIS_BOARD_X + 1, TETRIS_BOARD_Y + 72,
+                      TETRIS_WIDTH * TETRIS_CELL - 2, 20, 8);
+        vga_draw_string(TETRIS_BOARD_X + 16, TETRIS_BOARD_Y + 74,
+                        "PAUSED", 14);
+    }
 }
 
 static void spawn_piece(void) {
@@ -183,9 +190,21 @@ static void lock_piece(void) {
 static void drop_piece(void) {
     if (piece_fits(current_piece, current_rotation, current_x, current_y + 1)) {
         current_y++;
+        score++;
     } else {
         lock_piece();
     }
+}
+
+static void hard_drop_piece(void) {
+    int distance = 0;
+    while (piece_fits(current_piece, current_rotation,
+                      current_x, current_y + 1)) {
+        current_y++;
+        distance++;
+    }
+    score += distance * 2;
+    lock_piece();
 }
 
 int tetris_run(void) {
@@ -236,11 +255,7 @@ int tetris_run(void) {
                 extended = 0;
                 continue;
             } else if (!extended && scancode == 0x39) {
-                while (piece_fits(current_piece, current_rotation,
-                                  current_x, current_y + 1)) {
-                    current_y++;
-                }
-                lock_piece();
+                hard_drop_piece();
                 changed = 1;
             } else if (extended && scancode == 0x4B &&
                        piece_fits(current_piece, current_rotation,
@@ -254,7 +269,6 @@ int tetris_run(void) {
                 changed = 1;
             } else if (extended && scancode == 0x50) {
                 drop_piece();
-                score++;
                 last_drop = pit_get_ticks();
                 changed = 1;
             } else if (extended && scancode == 0x48) {
