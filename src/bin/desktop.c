@@ -13,6 +13,7 @@
 #define DESKTOP_NOTE_CAPACITY 512
 #define DESKTOP_SHELL_CAPACITY 768
 #define DESKTOP_SHELL_INPUT 64
+#define DESKTOP_SHELL_HISTORY_SIZE 8
 #define DESKTOP_SHELL_COLUMNS 32
 #define DESKTOP_SHELL_ROWS 11
 
@@ -50,6 +51,11 @@ static unsigned int notepad_length;
 static char notepad_status[32] = "F2 saves to /tmp/notes.txt";
 static char shell_input[DESKTOP_SHELL_INPUT];
 static unsigned int shell_input_length;
+static char shell_history[DESKTOP_SHELL_HISTORY_SIZE][DESKTOP_SHELL_INPUT];
+static unsigned int shell_history_count;
+static unsigned int shell_history_position;
+static char shell_history_draft[DESKTOP_SHELL_INPUT];
+static int shell_history_has_draft;
 static char shell_output[DESKTOP_SHELL_CAPACITY];
 static char shell_capture[DESKTOP_SHELL_CAPACITY];
 static int desktop_theme;
@@ -604,9 +610,66 @@ static void desktop_append_shell_output(const char *text) {
     shell_output[length] = '\0';
 }
 
+static void desktop_shell_history_reset_navigation(void) {
+    shell_history_position = shell_history_count;
+    shell_history_has_draft = 0;
+}
+
+static void desktop_shell_history_replace(const char *command) {
+    unsigned int length = 0;
+    while (command[length] && length + 1 < sizeof(shell_input)) {
+        shell_input[length] = command[length];
+        length++;
+    }
+    shell_input[length] = '\0';
+    shell_input_length = length;
+}
+
+static void desktop_shell_history_record(const char *command) {
+    if (!command[0]) {
+        desktop_shell_history_reset_navigation();
+        return;
+    }
+    if (shell_history_count &&
+        strcmp(shell_history[shell_history_count - 1], command) == 0) {
+        desktop_shell_history_reset_navigation();
+        return;
+    }
+    if (shell_history_count == DESKTOP_SHELL_HISTORY_SIZE) {
+        for (unsigned int i = 1; i < DESKTOP_SHELL_HISTORY_SIZE; i++) {
+            strcpy(shell_history[i - 1], shell_history[i]);
+        }
+        shell_history_count--;
+    }
+    strcpy(shell_history[shell_history_count++], command);
+    desktop_shell_history_reset_navigation();
+}
+
+static void desktop_shell_history_previous(void) {
+    if (!shell_history_count) return;
+    if (shell_history_position == shell_history_count) {
+        strcpy(shell_history_draft, shell_input);
+        shell_history_has_draft = 1;
+    }
+    if (shell_history_position > 0) shell_history_position--;
+    desktop_shell_history_replace(shell_history[shell_history_position]);
+}
+
+static void desktop_shell_history_next(void) {
+    if (shell_history_position >= shell_history_count) return;
+    shell_history_position++;
+    if (shell_history_position == shell_history_count) {
+        desktop_shell_history_replace(shell_history_has_draft ? shell_history_draft : "");
+        shell_history_has_draft = 0;
+    } else {
+        desktop_shell_history_replace(shell_history[shell_history_position]);
+    }
+}
+
 static void desktop_execute_shell_line(void) {
     if (!shell_input_length) return;
     shell_input[shell_input_length] = '\0';
+    desktop_shell_history_record(shell_input);
     desktop_append_shell_output("> ");
     desktop_append_shell_output(shell_input);
     desktop_append_shell_output("\n");
@@ -701,7 +764,16 @@ static int desktop_handle_key(unsigned char scancode, int extended, int *running
         }
         redraw = 1;
     } else if (!extended && active_window == DESKTOP_SHELL && scancode == 0x0E) {
-        if (shell_input_length) shell_input[--shell_input_length] = '\0';
+        if (shell_input_length) {
+            desktop_shell_history_reset_navigation();
+            shell_input[--shell_input_length] = '\0';
+        }
+        redraw = 1;
+    } else if (active_window == DESKTOP_SHELL && scancode == 0x48) {
+        desktop_shell_history_previous();
+        redraw = 1;
+    } else if (active_window == DESKTOP_SHELL && scancode == 0x50) {
+        desktop_shell_history_next();
         redraw = 1;
     } else if (scancode == 0x48) {
         pointer_y -= 5;
@@ -731,6 +803,7 @@ static int desktop_handle_key(unsigned char scancode, int extended, int *running
     } else if (active_window == DESKTOP_SHELL && shell_input_length + 1 < sizeof(shell_input)) {
         char character = get_ascii(scancode, shift_pressed);
         if (character >= 32 && character <= 126) {
+            desktop_shell_history_reset_navigation();
             shell_input[shell_input_length++] = character;
             shell_input[shell_input_length] = '\0';
             redraw = 1;
