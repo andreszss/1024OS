@@ -15,7 +15,7 @@ This project is an experiment in operating system development from scratch, opti
 - **Custom bootloaders (BIOS + UEFI)** → Custom loaders without relying on Syslinux/ISOLINUX.
 - **Made in C** → Its main code is written in C, which gives the kernel its speed.
 - **Lightweight** → The current kernel weighs 115kb
-- **Simple** → A simple terminal, we plan to make a GUI.
+- **Experimental desktop** → A CPU-rendered desktop with selectable PNG wallpapers and scaled framebuffer/VGA output.
 
 ---
 
@@ -88,7 +88,9 @@ This project is an experiment in operating system development from scratch, opti
  ```
 
 On Linux, `make` generates a hybrid BIOS + UEFI ISO (`1024OS.iso`) when an x86_64 ELF toolchain is available. If it is not available (including the default native Windows toolchain), `make` automatically falls back to a BIOS-only ISO; use WSL/Linux or override `EFI_CC` and `EFI_LD` to build the hybrid image.
-On UEFI a GOP graphics mode of at least 640x480 is selected and the VGA functions (`vgatest`, `vgademo`, `vgaui`, `tetris`, `desktop`) delegate to the linear framebuffer; on legacy BIOS the standard VGA mode 13h is used.
+UEFI selects the largest usable GOP mode up to 1920x1080 (preferring Full HD). The custom El Torito BIOS loader queries VBE mode information and selects a validated 1920x1080 linear truecolor mode when available; otherwise it leaves text mode intact for the desktop's safe VGA mode 13h fallback. The Multiboot header also requests 1920x1080 VBE for other capable BIOS bootloaders. The desktop uses its own CPU-only graphics backend, leaving the console renderer unchanged.
+
+The desktop shell accepts `wallpaper /media/cdrom/IMAGE.PNG` to load a PNG from the boot CD, and `wallpaper off` to restore the built-in background. RAMFS paths such as `/root/IMAGE.PNG` are also accepted. Wallpaper decoding is dependency-free and bounded to 16 MiB PNG files and 1920x1080 images; it supports non-interlaced, 8-bit truecolor RGB and RGBA PNGs. Other PNG formats are rejected without replacing the current wallpaper.
 
 ---
 

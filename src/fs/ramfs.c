@@ -159,6 +159,31 @@ int ramfs_read_file(const char *name, char *buffer, unsigned int capacity, unsig
     return 0;
 }
 
+int ramfs_file_size(const char *name, unsigned int *size) {
+    char normalized[RAMFS_NAME_LEN];
+    if (!size || !ramfs_normalize_path(name, normalized)) return -1;
+    int idx = ramfs_find(normalized);
+    if (idx < 0 || ramfs_nodes[idx].is_dir) return -1;
+    *size = ramfs_nodes[idx].size;
+    return 0;
+}
+
+int ramfs_read_bytes(const char *name, unsigned int offset, unsigned char *buffer,
+                     unsigned int length) {
+    char normalized[RAMFS_NAME_LEN];
+    if ((!buffer && length) || !ramfs_normalize_path(name, normalized)) return -1;
+    int idx = ramfs_find(normalized);
+    if (idx < 0 || ramfs_nodes[idx].is_dir || offset > ramfs_nodes[idx].size ||
+        length > ramfs_nodes[idx].size - offset) {
+        return -1;
+    }
+    if (length && !ramfs_nodes[idx].data) return -1;
+    for (unsigned int i = 0; i < length; i++) {
+        buffer[i] = (unsigned char)ramfs_nodes[idx].data[offset + i];
+    }
+    return 0;
+}
+
 int ramfs_rm(const char *name) {
     char normalized[RAMFS_NAME_LEN];
     if (!ramfs_normalize_path(name, normalized)) return -1;

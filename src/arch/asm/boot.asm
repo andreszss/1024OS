@@ -5,8 +5,8 @@ section .multiboot
     dd 0x07                     ; Align modules/memory and request graphics mode
     dd - (0x1BADB002 + 0x07)    ; Checksum
     dd 0                         ; Request linear graphics mode
-    dd 800                       ; Preferred VBE resolution (SVGA)
-    dd 600
+    dd 1920                      ; Preferred VBE resolution (up to Full HD)
+    dd 1080
     dd 32
 
 section .text

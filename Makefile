@@ -134,6 +134,7 @@ $(KERNEL_SYMS): $(KERNEL_IMAGE)
 
 $(ISO_DIR)/bin/desktop: BIN_LDS = src/bin/desktop.lds
 $(ISO_DIR)/bin/desktop: BIN_BASE = 0x320000
+$(ISO_DIR)/bin/desktop: src/drivers/desktop_gfx.h src/lib/png.h src/fs/vfs.h src/mm/heap.h
 
 ifeq ($(OS),Windows_NT)
 $(ISO_DIR)/bin/%: src/bin/%.c src/bin/bin.lds src/bin/desktop.lds src/bin/syscall.h $(KERNEL_SYMS)
@@ -157,14 +158,20 @@ $(ISO): $(ISO_DEPS) $(ISO_DIR)/boot.bin $(BIN_PROGS)
 	xorriso -as mkisofs -o $(ISO) $(ISO_BOOT_ARGS) $(ISO_DIR)
 
 clean:
-	rm -f $(OBJS) src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) $(BIN_PROGS) $(ISO_DIR)/boot.bin test_host $(KERNEL_SYMS)
+	rm -f $(OBJS) src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) $(BIN_PROGS) $(ISO_DIR)/boot.bin $(ISO_DIR)/boot-test.bin test_host $(KERNEL_SYMS)
 
-test: tests/test_host.c src/fs/ramfs.c src/lib/variables.c
+test: tests/test_host.c src/fs/ramfs.c src/lib/variables.c src/lib/png.c test-bios-boot
 	gcc -Wall -Wextra -fno-builtin -Isrc tests/test_host.c -o test_host
 	./test_host
 	rm -f test_host
 
-.PHONY: all run debug clean test
+test-bios-boot: src/bios/boot_bios.asm
+	mkdir -p $(ISO_DIR)
+	nasm -f bin $< -o $(ISO_DIR)/boot-test.bin
+	test "$$(wc -c < $(ISO_DIR)/boot-test.bin)" -eq 2048
+	rm -f $(ISO_DIR)/boot-test.bin
+
+.PHONY: all run debug clean test test-bios-boot
 ifneq ($(OS),Windows_NT)
 .PHONY: run-uefi debug-uefi
 endif

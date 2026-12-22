@@ -109,6 +109,9 @@ start:
     add dx, 0x0080                 ; +2048 bytes (0x800 >> 4)
     loop .load_loop
 
+    ; Switch to a VBE linear 1920x1080 mode only after validating it.
+    call setup_vbe
+
     ; Enable Fast A20
     in al, 0x92
     or al, 2
@@ -316,6 +319,172 @@ query_e820:
     mov [e820_count], bp
     ret
 
+setup_vbe:
+    mov byte [vbe_active], 0
+    mov dword [0x7000], 0x32454256 ; "VBE2"
+    xor ax, ax
+    mov es, ax
+    mov di, 0x7000
+    mov ax, 0x4F00
+    push ds
+    push es
+    int 0x10
+    pop es
+    pop ds
+    cmp ax, 0x004F
+    jne .done
+    cmp dword [0x7000], 0x41534556 ; "VESA"
+    jne .done
+    cmp word [0x7004], 0x0200
+    jb .done
+
+    ; Normalize the controller's far pointer so the short scan cannot wrap.
+    movzx eax, word [0x700E]
+    movzx edx, word [0x7010]
+    shl edx, 4
+    add eax, edx
+    test eax, eax
+    jz .done
+    mov edx, eax
+    and ax, 0x000F
+    shr edx, 4
+    mov fs, dx
+    mov si, ax
+    mov bp, 256
+.mode_loop:
+    mov cx, [fs:si]
+    add si, 2
+    cmp cx, 0xFFFF
+    je .done
+    mov [vbe_mode], cx
+
+    push fs
+    push si
+    push bp
+    push ds
+    push es
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ax, 0x4F01
+    mov cx, [vbe_mode]
+    mov di, 0x7200
+    int 0x10
+    pop es
+    pop ds
+    pop bp
+    pop si
+    pop fs
+    cmp ax, 0x004F
+    jne .next_mode
+
+    mov ax, [0x7200]
+    and ax, 0x0081
+    cmp ax, 0x0081              ; supported + linear framebuffer
+    jne .next_mode
+    cmp word [0x7212], 1920
+    jne .next_mode
+    cmp word [0x7214], 1080
+    jne .next_mode
+    cmp byte [0x721B], 6        ; direct-color memory model
+    jne .next_mode
+    cmp byte [0x7219], 32
+    je .check_pitch
+    cmp byte [0x7219], 24
+    jne .next_mode
+.check_pitch:
+    mov ax, [0x7210]            ; banked pitch, replaced by VBE3 linear pitch
+    cmp word [0x7004], 0x0300
+    jb .pitch_ready
+    mov dx, [0x7232]
+    test dx, dx
+    jz .pitch_ready
+    mov ax, dx
+.pitch_ready:
+    mov [vbe_pitch], ax
+    movzx eax, byte [0x7219]
+    shr eax, 3
+    imul eax, eax, 1920
+    cmp ax, [vbe_pitch]
+    ja .next_mode
+    mov dx, [vbe_pitch]
+    sub dx, ax
+    cmp dx, 4096
+    ja .next_mode
+    mov eax, [0x7228]            ; 32-bit physical framebuffer base
+    test eax, eax
+    jz .next_mode
+    mov [vbe_address], eax
+
+    ; Prefer the VBE3 linear color masks when firmware supplies them.
+    mov bx, 31
+    cmp word [0x7004], 0x0300
+    jb .masks_ready
+    cmp byte [0x7236], 0
+    je .masks_ready
+    mov bx, 54
+.masks_ready:
+    mov [vbe_mask_base], bx
+    mov di, 0x7200
+    add di, bx
+    mov cx, 3
+.check_masks:
+    movzx ax, byte [di]
+    test ax, ax
+    jz .next_mode
+    movzx dx, byte [di + 1]
+    add ax, dx
+    movzx dx, byte [0x7219]
+    cmp ax, dx
+    ja .next_mode
+    add di, 2
+    loop .check_masks
+
+    mov bx, [vbe_mask_base]
+    add bx, 0x7200
+    mov al, [bx]
+    mov [vbe_red_size], al
+    mov al, [bx + 1]
+    mov [vbe_red_pos], al
+    mov al, [bx + 2]
+    mov [vbe_green_size], al
+    mov al, [bx + 3]
+    mov [vbe_green_pos], al
+    mov al, [bx + 4]
+    mov [vbe_blue_size], al
+    mov al, [bx + 5]
+    mov [vbe_blue_pos], al
+    mov ax, [0x7212]
+    mov [vbe_width], ax
+    mov ax, [0x7214]
+    mov [vbe_height], ax
+    mov al, [0x7219]
+    mov [vbe_bpp], al
+
+    mov bx, [vbe_mode]
+    or bx, 0x4000              ; request the linear framebuffer
+    mov ax, 0x4F02
+    push ds
+    push es
+    int 0x10
+    pop es
+    pop ds
+    cmp ax, 0x004F
+    jne .set_failed
+    mov byte [vbe_active], 1
+    ret
+
+.set_failed:
+    mov ax, 0x0003              ; restore a known text mode on failure
+    int 0x10
+.done:
+    ret
+
+.next_mode:
+    dec bp
+    jnz .mode_loop
+    jmp .done
+
 ; ---------------------------------------------------------------------------
 ; 32-bit Protected Mode ELF32 loader + Multiboot1 handoff
 ; ---------------------------------------------------------------------------
@@ -376,6 +545,35 @@ pm_entry:
     mov dword [0x9000 + 4], 640    ; mem_lower = 640 KB
     mov dword [0x9000 + 8], 130048 ; mem_upper = ~127 MB fallback
 
+    cmp byte [vbe_active], 1
+    jne .no_framebuffer
+    or dword [0x9000], 0x1000     ; MULTIBOOT_INFO_FRAMEBUFFER_INFO
+    mov eax, [vbe_address]
+    mov [0x9000 + 88], eax
+    mov dword [0x9000 + 92], 0
+    movzx eax, word [vbe_pitch]
+    mov [0x9000 + 96], eax
+    movzx eax, word [vbe_width]
+    mov [0x9000 + 100], eax
+    movzx eax, word [vbe_height]
+    mov [0x9000 + 104], eax
+    mov al, [vbe_bpp]
+    mov [0x9000 + 108], al
+    mov byte [0x9000 + 109], 1  ; RGB framebuffer
+    mov al, [vbe_red_pos]
+    mov [0x9000 + 110], al
+    mov al, [vbe_red_size]
+    mov [0x9000 + 111], al
+    mov al, [vbe_green_pos]
+    mov [0x9000 + 112], al
+    mov al, [vbe_green_size]
+    mov [0x9000 + 113], al
+    mov al, [vbe_blue_pos]
+    mov [0x9000 + 114], al
+    mov al, [vbe_blue_size]
+    mov [0x9000 + 115], al
+.no_framebuffer:
+
     ; If E820 entries > 0, populate mmap_length and mmap_addr
     movzx eax, word [e820_count]
     test eax, eax
@@ -420,6 +618,20 @@ e820_count:  dw 0
 kernel_lba:  dd 0
 kernel_size: dd 0
 elf_entry:   dd 0
+vbe_active:  db 0
+vbe_mode:    dw 0
+vbe_pitch:   dw 0
+vbe_width:   dw 0
+vbe_height:  dw 0
+vbe_bpp:     db 0
+vbe_mask_base: dw 0
+vbe_address: dd 0
+vbe_red_pos: db 0
+vbe_red_size: db 0
+vbe_green_pos: db 0
+vbe_green_size: db 0
+vbe_blue_pos: db 0
+vbe_blue_size: db 0
 
 dap:
     db 0x10, 0x00
@@ -445,11 +657,6 @@ gdt_desc:
     dd gdt_start
 
 msg_banner:
-    db " _    ___   ____   _  _   ", 13, 10
-    db "/ |  / _ \ |___ \ | || |  ", 13, 10
-    db "| | | | | |  __) || || |_ ", 13, 10
-    db "| | | |_| | / __/ |__   _|", 13, 10
-    db "|_|  \___/ |_____|   |_|  ", 13, 10, 13, 10
     db "1024OS/x86 BIOS bootstrap", 13, 10
     db "Boot mode: BIOS", 13, 10, 0
 

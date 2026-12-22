@@ -1,11 +1,15 @@
 #include <arch/interrupts.h>
 #include <arch/sysrecurses.h>
+#include <drivers/desktop_gfx.h>
 #include <drivers/fb.h>
 #include <drivers/keyboard.h>
 #include <drivers/mouse.h>
 #include <drivers/vga.h>
 #include <fs/ramfs.h>
+#include <fs/vfs.h>
 #include <lib/functions.h>
+#include <lib/png.h>
+#include <mm/heap.h>
 #include <shell/commands.h>
 
 #define DESKTOP_TASKBAR_Y 180
@@ -59,22 +63,98 @@ static int shell_history_has_draft;
 static char shell_output[DESKTOP_SHELL_CAPACITY];
 static char shell_capture[DESKTOP_SHELL_CAPACITY];
 static int desktop_theme;
+static unsigned char *wallpaper_pixels;
+static char wallpaper_message[32] = "None";
+
+typedef struct {
+    unsigned char *pixels;
+    unsigned int width;
+    unsigned int height;
+} WallpaperDecodeContext;
 
 static const char *window_titles[DESKTOP_WINDOW_COUNT] = {
     "Program Manager", "File Manager", "Notepad", "Control Panel", "About 1024OS", "Shell"};
 
 static const char *taskbar_titles[DESKTOP_WINDOW_COUNT] = {"PRG", "FIL", "NOT", "SYS", "INF", "SH"};
 
-static int desktop_map_x(int x) {
-    unsigned int width;
-    fb_get_info(&width, 0, 0);
-    return x * (int)width / VGA_WIDTH;
+static void format_display_info(char *output, unsigned int capacity) {
+    unsigned int width = 0, height = 0;
+    unsigned char bpp = 0;
+    fb_get_info(&width, &height, &bpp);
+    if (!fb_is_active()) {
+        strcpy(output, "320x200 VGA");
+        return;
+    }
+
+    char digits[12];
+    unsigned int values[3] = {width, height, bpp};
+    unsigned int out = 0;
+    for (unsigned int part = 0; part < 3 && out + 1 < capacity; part++) {
+        unsigned int value = values[part];
+        unsigned int count = 0;
+        do {
+            digits[count++] = (char)('0' + value % 10u);
+            value /= 10u;
+        } while (value && count < sizeof(digits));
+        while (count && out + 1 < capacity) output[out++] = digits[--count];
+        if (part < 2 && out + 1 < capacity) output[out++] = part == 0 ? 'x' : ' ';
+        if (part == 2 && out + 3 < capacity) {
+            output[out++] = 'b';
+            output[out++] = 'p';
+            output[out++] = 'p';
+        }
+    }
+    output[out] = '\0';
 }
 
-static int desktop_map_y(int y) {
-    unsigned int height;
-    fb_get_info(0, &height, 0);
-    return y * (int)height / VGA_HEIGHT;
+static int wallpaper_read_at(void *context, unsigned int offset, unsigned char *buffer,
+                             unsigned int length) {
+    return vfs_read_file_at((const char *)context, offset, buffer, length);
+}
+
+static int wallpaper_store_row(unsigned int row, unsigned int width, unsigned int height,
+                               unsigned char color_type, const unsigned char *pixels,
+                               void *context) {
+    WallpaperDecodeContext *target = (WallpaperDecodeContext *)context;
+    unsigned int channels = color_type == 6 ? 4u : 3u;
+    unsigned int first_y = row * target->height / height;
+    unsigned int end_y = (row + 1u) * target->height / height;
+    for (unsigned int y = first_y; y < end_y; y++) {
+        for (unsigned int x = 0; x < target->width; x++) {
+            unsigned int source_x = x * width / target->width;
+            const unsigned char *src = pixels + source_x * channels;
+            unsigned int alpha = channels == 4 ? src[3] : 255u;
+            unsigned char *dst = target->pixels + (y * target->width + x) * 3u;
+            dst[0] = (unsigned char)((src[0] * alpha + 16u * (255u - alpha)) / 255u);
+            dst[1] = (unsigned char)((src[1] * alpha + 56u * (255u - alpha)) / 255u);
+            dst[2] = (unsigned char)((src[2] * alpha + 112u * (255u - alpha)) / 255u);
+        }
+    }
+    return 1;
+}
+
+static int desktop_set_wallpaper(const char *path) {
+    if (strcmp(path, "off") == 0) {
+        if (wallpaper_pixels) kfree(wallpaper_pixels);
+        wallpaper_pixels = 0;
+        strcpy(wallpaper_message, "None");
+        return 0;
+    }
+    unsigned int file_size;
+    if (vfs_get_file_size(path, &file_size) != 0 || !file_size) return -1;
+    unsigned char *candidate = (unsigned char *)kmalloc(320u * 180u * 3u);
+    if (!candidate) return -1;
+    WallpaperDecodeContext context = {candidate, 320u, 180u};
+    unsigned int image_width, image_height;
+    if (png_decode(wallpaper_read_at, (void *)path, file_size, wallpaper_store_row, &context,
+                   &image_width, &image_height) != 0) {
+        kfree(candidate);
+        return -1;
+    }
+    if (wallpaper_pixels) kfree(wallpaper_pixels);
+    wallpaper_pixels = candidate;
+    strcpy(wallpaper_message, "Loaded");
+    return 0;
 }
 
 static void desktop_fill_rect(int x, int y, int width, int height, unsigned char color) {
@@ -82,11 +162,7 @@ static void desktop_fill_rect(int x, int y, int width, int height, unsigned char
         vga_fill_rect(x, y, width, height, color);
         return;
     }
-    int left = desktop_map_x(x);
-    int top = desktop_map_y(y);
-    int right = desktop_map_x(x + width);
-    int bottom = desktop_map_y(y + height);
-    fb_gfx_fill_rect(left, top, right - left, bottom - top, color);
+    desktop_gfx_fill_rect(x, y, width, height, color);
 }
 
 static void desktop_xor_pixel(int x, int y, unsigned char color) {
@@ -94,26 +170,16 @@ static void desktop_xor_pixel(int x, int y, unsigned char color) {
         vga_xor_pixel(x, y, color);
         return;
     }
-    int left = desktop_map_x(x);
-    int top = desktop_map_y(y);
-    fb_gfx_xor_rect(left, top, desktop_map_x(x + 1) - left, desktop_map_y(y + 1) - top, color);
+    desktop_gfx_xor_pixel(x, y, color);
 }
 
 static void desktop_set_palette_entry(unsigned char index, unsigned char red, unsigned char green,
                                       unsigned char blue) {
-    if (fb_is_active()) {
-        fb_gfx_set_palette_entry(index, red, green, blue);
-    } else {
-        vga_set_palette_entry(index, red, green, blue);
-    }
+    desktop_gfx_set_palette_entry(index, red, green, blue);
 }
 
 static void desktop_draw_string_small(int x, int y, const char *text, unsigned char color) {
-    if (fb_is_active()) {
-        fb_gfx_draw_string(desktop_map_x(x), desktop_map_y(y), text, color);
-    } else {
-        vga_draw_string_small(x, y, text, color);
-    }
+    desktop_gfx_draw_string(x, y, text, color);
 }
 
 #define vga_fill_rect desktop_fill_rect
@@ -331,20 +397,22 @@ static void draw_window_content(int type, const DesktopWindow *window) {
         }
         vga_draw_string_small(x + 14, y + 124, notepad_status, 1);
     } else if (type == DESKTOP_CONTROL_PANEL) {
+        char display_info[40];
+        format_display_info(display_info, sizeof(display_info));
         vga_draw_string_small(x + 14, y + 27, "Display", 1);
-        vga_draw_string_small(
-            x + 22, y + 44,
-            fb_is_active() ? "Linear framebuffer active" : "320x200 / 8 bpp (Mode 13h)", 0);
+        vga_draw_string_small(x + 22, y + 44, display_info, 0);
         vga_draw_string_small(x + 14, y + 62, "Theme", 1);
         draw_button(x + 20, y + 77, 100, 17, desktop_theme ? "Green" : "Classic blue");
         vga_draw_string_small(x + 14, y + 100, "Keyboard", 1);
         draw_button(x + 100, y + 96, 70, 17, keyboard_get_layout());
-        vga_draw_string_small(x + 14, y + 119, "Other VGA modes unsupported", 8);
+        vga_draw_string_small(x + 14, y + 119, "Wallpaper:", 8);
+        vga_draw_string_small(x + 94, y + 119, wallpaper_message, 8);
+        vga_draw_string_small(x + 14, y + 130, "wallpaper /path/file.png", 8);
     } else if (type == DESKTOP_ABOUT) {
         vga_draw_string_small(x + 16, y + 34, "1024OS", 1);
-        vga_draw_string_small(x + 16, y + 54, "Lightweight VGA desktop test", 0);
-        vga_draw_string_small(x + 16, y + 74, "ESC or Q returns to the shell.", 0);
-        vga_draw_string_small(x + 16, y + 104, "No extra framebuffer allocated.", 8);
+        vga_draw_string_small(x + 16, y + 54, "CPU-rendered desktop", 0);
+        vga_draw_string_small(x + 16, y + 74, "PNG wallpaper from shell", 0);
+        vga_draw_string_small(x + 16, y + 104, "No full-screen buffer.", 8);
     } else if (type == DESKTOP_SHELL) {
         vga_fill_rect(x + 7, y + 21, window->width - 14, window->height - 29, 0);
         vga_fill_rect(x + 8, y + 22, window->width - 16, 11, 1);
@@ -437,6 +505,10 @@ static void draw_taskbar(void) {
 }
 
 static void draw_desktop_wallpaper(void) {
+    if (wallpaper_pixels) {
+        desktop_gfx_blit_rgb(wallpaper_pixels, 320, 180);
+        return;
+    }
     vga_fill_rect(0, 0, VGA_WIDTH, DESKTOP_TASKBAR_Y, 3);
     vga_fill_rect(0, 0, VGA_WIDTH, 62, 1);
     vga_fill_rect(0, 62, VGA_WIDTH, 34, 3);
@@ -673,16 +745,26 @@ static void desktop_execute_shell_line(void) {
     desktop_append_shell_output("> ");
     desktop_append_shell_output(shell_input);
     desktop_append_shell_output("\n");
-    unsigned int captured = 0;
-    print_set_capture(shell_capture, sizeof(shell_capture), &captured);
-    char command[DESKTOP_SHELL_INPUT];
-    for (unsigned int i = 0; i <= shell_input_length; i++) {
-        command[i] = shell_input[i];
+    if (strcmp(shell_input, "wallpaper") == 0) {
+        desktop_append_shell_output("Usage: wallpaper /path/image.png (or wallpaper off)\n");
+    } else if (strncmp(shell_input, "wallpaper ", 10) == 0) {
+        if (desktop_set_wallpaper(shell_input + 10) == 0) {
+            desktop_append_shell_output("Wallpaper updated.\n");
+        } else {
+            desktop_append_shell_output("PNG load failed; wallpaper unchanged.\n");
+        }
+    } else {
+        unsigned int captured = 0;
+        print_set_capture(shell_capture, sizeof(shell_capture), &captured);
+        char command[DESKTOP_SHELL_INPUT];
+        for (unsigned int i = 0; i <= shell_input_length; i++) {
+            command[i] = shell_input[i];
+        }
+        (void)parse_and_execute_single(command);
+        print_set_capture(0, 0, 0);
+        desktop_append_shell_output(shell_capture);
+        if (captured && shell_capture[captured - 1] != '\n') desktop_append_shell_output("\n");
     }
-    (void)parse_and_execute_single(command);
-    print_set_capture(0, 0, 0);
-    desktop_append_shell_output(shell_capture);
-    if (captured && shell_capture[captured - 1] != '\n') desktop_append_shell_output("\n");
     shell_input_length = 0;
     shell_input[0] = '\0';
 }
@@ -832,9 +914,10 @@ int _start(void) {
     previous_mouse_y = pointer_y;
     window_open(DESKTOP_PROGRAM_MANAGER);
     shell_output[0] = '\0';
-    desktop_append_shell_output("1024OS desktop shell. Type help.\n");
+    desktop_append_shell_output("1024OS shell. Try wallpaper /media/cdrom/IMAGE.PNG.\n");
 
     if (!fb_is_active()) vga_enter_mode13h();
+    desktop_gfx_init();
     desktop_apply_theme();
     int running = 1;
     int extended_scancode = 0;
@@ -915,6 +998,10 @@ int _start(void) {
     }
 
     desktop_restore_palette();
+    if (wallpaper_pixels) {
+        kfree(wallpaper_pixels);
+        wallpaper_pixels = 0;
+    }
     if (fb_is_active())
         clear_screen();
     else

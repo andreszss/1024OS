@@ -4,6 +4,7 @@
 #define FB_COLS 80
 #define FB_ROWS 25
 #define FB_MAX_PHYS 0x100000000ULL
+#define FB_MAX_BYTES (16u * 1024u * 1024u)
 
 typedef struct {
     unsigned char ch;
@@ -339,11 +340,21 @@ void fb_init(const FramebufferInfo *info) {
 
     if (!info || info->type != 1 || info->addr == 0) return;
     if (info->bpp != 32 && info->bpp != 24) return;
+    if (info->width > 1920u || info->height > 1080u) return;
     if (info->width < FB_COLS * 8u || info->height < FB_ROWS * 16u) return;
-    if (info->pitch < info->width * (unsigned int)(info->bpp / 8u)) return;
+    unsigned int bytes_pp = (unsigned int)(info->bpp / 8u);
+    if (info->width > 0xFFFFFFFFu / bytes_pp ||
+        info->pitch < info->width * bytes_pp) return;
+    if (info->pitch - info->width * bytes_pp > 4096u) return;
+    unsigned int red_size = info->red_size ? info->red_size : 8u;
+    unsigned int green_size = info->green_size ? info->green_size : 8u;
+    unsigned int blue_size = info->blue_size ? info->blue_size : 8u;
+    if (info->red_pos + red_size > 32u || info->green_pos + green_size > 32u ||
+        info->blue_pos + blue_size > 32u) return;
 
     unsigned long long size = (unsigned long long)info->pitch * (unsigned long long)info->height;
-    if (info->addr >= FB_MAX_PHYS || size == 0 || size > FB_MAX_PHYS - info->addr) return;
+    if (info->addr >= FB_MAX_PHYS || size == 0 || size > FB_MAX_BYTES ||
+        size > FB_MAX_PHYS - info->addr) return;
 
     fb_phys_start = (unsigned int)info->addr;
     fb_base = (unsigned char *)(unsigned long)fb_phys_start;
@@ -391,15 +402,33 @@ void fb_get_info(unsigned int *width, unsigned int *height, unsigned char *bpp) 
     if (bpp) *bpp = fb_bpp;
 }
 
+int fb_get_config(FramebufferInfo *info) {
+    if (!fb_active || !info) return 0;
+    info->addr = fb_phys_start;
+    info->pitch = fb_pitch;
+    info->width = fb_width;
+    info->height = fb_height;
+    info->bpp = fb_bpp;
+    info->type = 1;
+    info->red_pos = fb_red_pos;
+    info->red_size = fb_red_size;
+    info->green_pos = fb_green_pos;
+    info->green_size = fb_green_size;
+    info->blue_pos = fb_blue_pos;
+    info->blue_size = fb_blue_size;
+    return 1;
+}
+
 void fb_map_pages(unsigned int *page_directory) {
     if (!fb_active || !page_directory || !fb_byte_size) return;
 
     unsigned int start = fb_phys_start & ~(PAGE_SIZE - 1u);
-    unsigned int end_raw = fb_phys_start + fb_byte_size;
-    unsigned int end = (end_raw + PAGE_SIZE - 1u) & ~(PAGE_SIZE - 1u);
-    if (end < start) end = 0xFFFFF000u;
+    unsigned long long end_raw = (unsigned long long)fb_phys_start + fb_byte_size;
+    unsigned long long end =
+        (end_raw + PAGE_SIZE - 1u) & ~((unsigned long long)PAGE_SIZE - 1u);
 
-    for (unsigned int addr = start; addr < end; addr += PAGE_SIZE) {
+    for (unsigned long long mapped_addr = start; mapped_addr < end; mapped_addr += PAGE_SIZE) {
+        unsigned int addr = (unsigned int)mapped_addr;
         unsigned int pd_idx = addr >> 22;
         unsigned int pt_idx = (addr >> 12) & 0x3FFu;
 
@@ -414,7 +443,6 @@ void fb_map_pages(unsigned int *page_directory) {
         }
 
         pt[pt_idx] = addr | 0x03u;
-        if (addr >= 0xFFFFF000u) break;
     }
 }
 

@@ -333,3 +333,51 @@ int vfs_cat(const char *path) {
     print("\n", 0x07);
     return 0;
 }
+
+static int vfs_find_file(const char *path, Iso9660Entry *entry) {
+    char resolved_path[160];
+    const char *target = vfs_resolve_path(path, resolved_path, sizeof(resolved_path));
+    if (!target || !entry) return -1;
+
+    const char *subpath = "";
+    if (vfs_is_ram_path(target, &subpath)) return -2;
+    if (vfs_is_cdrom_path(target, &subpath)) target = subpath;
+    if (!iso9660_is_ready() || iso9660_find_file(target, entry) <= 0 ||
+        (entry->flags & 0x02)) {
+        return -1;
+    }
+    return 0;
+}
+
+int vfs_get_file_size(const char *path, unsigned int *size) {
+    if (!size) return -1;
+    char resolved_path[160];
+    const char *target = vfs_resolve_path(path, resolved_path, sizeof(resolved_path));
+    if (!target) return -1;
+
+    const char *subpath = "";
+    if (vfs_is_ram_path(target, &subpath)) return ramfs_file_size(subpath, size);
+    Iso9660Entry entry;
+    if (vfs_find_file(target, &entry) != 0) return -1;
+    *size = entry.size;
+    return 0;
+}
+
+int vfs_read_file_at(const char *path, unsigned int offset, unsigned char *buffer,
+                     unsigned int length) {
+    if (!buffer && length) return -1;
+    char resolved_path[160];
+    const char *target = vfs_resolve_path(path, resolved_path, sizeof(resolved_path));
+    if (!target) return -1;
+
+    const char *subpath = "";
+    if (vfs_is_ram_path(target, &subpath))
+        return ramfs_read_bytes(subpath, offset, buffer, length);
+
+    Iso9660Entry entry;
+    if (vfs_find_file(target, &entry) != 0 || offset > entry.size ||
+        length > entry.size - offset) {
+        return -1;
+    }
+    return iso9660_read_file(&entry, offset, buffer, length) == (int)length ? 0 : -1;
+}

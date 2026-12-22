@@ -19,6 +19,7 @@ typedef struct {
 void fb_init(const FramebufferInfo *info);
 int fb_is_active(void);
 void fb_get_info(unsigned int *width, unsigned int *height, unsigned char *bpp);
+int fb_get_config(FramebufferInfo *info);
 void fb_map_pages(unsigned int *page_directory);
 void fb_clear(unsigned char attr);
 void fb_put_cell(int x, int y, char c, unsigned char attr);

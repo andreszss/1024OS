@@ -275,42 +275,45 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
 
     EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info = gop->Mode->Info;
     UINT32 chosen_mode = gop->Mode->Mode;
-    int need_switch = (info->PixelFormat == PixelBltOnly || info->HorizontalResolution < 640u ||
-                       info->VerticalResolution < 480u);
+    UINT32 best_score = 0;
+    int found = 0;
+    if (info->PixelFormat <= PixelBitMask && info->HorizontalResolution >= 640u &&
+        info->VerticalResolution >= 480u && info->HorizontalResolution <= 1920u &&
+        info->VerticalResolution <= 1080u &&
+        info->PixelsPerScanLine >= info->HorizontalResolution &&
+        info->PixelsPerScanLine <= info->HorizontalResolution + 1024u) {
+        best_score = info->HorizontalResolution * info->VerticalResolution;
+        found = 1;
+    }
 
-    if (need_switch) {
-        UINT32 best_score = 0;
-        int found = 0;
-        for (UINT32 m = 0; m < gop->Mode->MaxMode; m++) {
-            EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = NULL;
-            UINTN mi_size = 0;
-            if (EFI_ERROR(gop->QueryMode(gop, m, &mi_size, &mi)) || !mi) continue;
-            if (mi->PixelFormat == PixelBltOnly) continue;
-            if (mi->HorizontalResolution < 640u || mi->VerticalResolution < 480u) continue;
-
-            UINT32 score = 1;
-            if (mi->HorizontalResolution == 800u && mi->VerticalResolution == 600u)
-                score = 100;
-            else if (mi->HorizontalResolution == 1024u && mi->VerticalResolution == 768u)
-                score = 95;
-            else if (mi->HorizontalResolution == 1280u && mi->VerticalResolution == 800u)
-                score = 90;
-            else if (mi->HorizontalResolution == 640u && mi->VerticalResolution == 480u)
-                score = 80;
-            else if (mi->HorizontalResolution <= 1280u && mi->VerticalResolution <= 1024u)
-                score = 50;
-
-            if (score > best_score) {
-                best_score = score;
-                chosen_mode = m;
-                found = 1;
-            }
+    for (UINT32 m = 0; m < gop->Mode->MaxMode; m++) {
+        EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = NULL;
+        UINTN mi_size = 0;
+        if (EFI_ERROR(gop->QueryMode(gop, m, &mi_size, &mi)) || !mi) continue;
+        if (mi->PixelFormat > PixelBitMask || mi->HorizontalResolution < 640u ||
+            mi->VerticalResolution < 480u || mi->HorizontalResolution > 1920u ||
+            mi->VerticalResolution > 1080u ||
+            mi->PixelsPerScanLine < mi->HorizontalResolution ||
+            mi->PixelsPerScanLine > mi->HorizontalResolution + 1024u) {
+            bs->FreePool(mi);
+            continue;
         }
-        if (found) {
-            status = gop->SetMode(gop, chosen_mode);
-            if (!EFI_ERROR(status)) {
-                info = gop->Mode->Info;
-            }
+
+        UINT32 score = mi->HorizontalResolution * mi->VerticalResolution;
+        if (mi->HorizontalResolution == 1920u && mi->VerticalResolution == 1080u)
+            score += 1u;
+        if (score > best_score) {
+            best_score = score;
+            chosen_mode = m;
+            found = 1;
+        }
+        bs->FreePool(mi);
+    }
+    if (found && chosen_mode != gop->Mode->Mode) {
+        status = gop->SetMode(gop, chosen_mode);
+        info = gop->Mode->Info;
+        if (EFI_ERROR(status)) {
+            serial_puts("[uefi] GOP mode switch failed; keeping current mode\n");
         }
     }
 
