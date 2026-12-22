@@ -1,5 +1,6 @@
 ISO_DIR = iso
 KERNEL = 1024
+KERNEL_IMAGE = $(ISO_DIR)/$(KERNEL)
 ISO = 1024OS.iso
 EFI_IMG = $(ISO_DIR)/efi.img
 EFI_BIN = src/uefi/BOOTX64.EFI
@@ -11,7 +12,7 @@ QEMU_SERIAL = stdio
 OVMF_CODE ?= $(firstword $(wildcard /usr/share/qemu/edk2-x86_64-code.fd /usr/share/edk2/OvmfX64/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE_4M.fd))
 
 CC = gcc
-CFLAGS = -m32 -ffreestanding -fno-pic -fno-stack-protector -Wall -Wextra -Isrc
+CFLAGS = -m32 -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -Wall -Wextra -Isrc
 
 EFI_CFLAGS = -m64 -ffreestanding -fno-builtin -fPIC -fshort-wchar -mno-red-zone \
              -mno-mmx -mno-sse -mno-sse2 -fno-stack-protector \
@@ -23,19 +24,31 @@ OBJS = src/boot.o src/interrupts.o src/kernel.o $(SYS_OBJS)
 EFI_OBJS = src/uefi/bootx64.o src/uefi/trampoline.o
 
 ifeq ($(OS),Windows_NT)
+ASM_FORMAT = win32
+CFLAGS += -mno-stack-arg-probe
 define LINK_KERNEL
-	ld -m i386pe -T src/linker.ld $(OBJS) -o temp.elf
-	objcopy -O elf32-i386 temp.elf $(KERNEL)
+	ld -m i386pe --image-base 0x100000 -T src/linker.ld $(OBJS) -o temp.elf
+	objcopy -O elf32-i386 temp.elf $(KERNEL_IMAGE)
 	rm -f temp.elf
 endef
+ISO_DEPS = $(KERNEL_IMAGE)
+ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table
 else
+ASM_FORMAT = elf32
 define LINK_KERNEL
-	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld $(OBJS) -o $(KERNEL)
+	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld $(OBJS) -o $(KERNEL_IMAGE)
 endef
+ISO_DEPS = $(KERNEL_IMAGE) $(EFI_IMG)
+ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table \
+	-eltorito-alt-boot -e efi.img -no-emul-boot
 endif
 
 all: $(ISO)
+ifeq ($(OS),Windows_NT)
+	@echo "-> iso BIOS generada correctamente"
+else
 	@echo "-> iso generada correctamente (BIOS + UEFI)"
+endif
 
 run: $(ISO)
 	$(QEMU) -m $(QEMU_MEMORY) -cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none
@@ -43,6 +56,7 @@ run: $(ISO)
 debug: $(ISO)
 	$(QEMU) -m $(QEMU_MEMORY) -cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
 
+ifneq ($(OS),Windows_NT)
 run-uefi: $(ISO)
 	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
@@ -52,22 +66,23 @@ debug-uefi: $(ISO)
 	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 		-cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
+endif
 
 src/boot.o: src/boot.asm
-	nasm -f elf32 src/boot.asm -o src/boot.o
+	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) src/boot.asm -o src/boot.o
 
 src/interrupts.o: src/interrupts.asm
-	nasm -f elf32 src/interrupts.asm -o src/interrupts.o
+	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) src/interrupts.asm -o src/interrupts.o
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(KERNEL): $(OBJS)
-	$(call LINK_KERNEL)
+$(KERNEL_IMAGE): $(OBJS) src/linker.ld
 	mkdir -p $(ISO_DIR)
-	mv $(KERNEL) $(ISO_DIR)/
+	$(call LINK_KERNEL)
 	rm -f src/*.o src/sys/*.o
 
+ifneq ($(OS),Windows_NT)
 src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h
 	$(CC) $(EFI_CFLAGS) -c src/uefi/bootx64.c -o src/uefi/bootx64.o
 
@@ -80,22 +95,23 @@ $(EFI_ELF): $(EFI_OBJS) src/uefi/efi.lds
 $(EFI_BIN): $(EFI_ELF) src/uefi/make_efi.py
 	python3 src/uefi/make_efi.py $(EFI_ELF) $(EFI_BIN)
 
-$(EFI_IMG): $(EFI_BIN) $(KERNEL) src/uefi/make_fat.py
-	python3 src/uefi/make_fat.py $(EFI_BIN) $(ISO_DIR)/$(KERNEL) $(EFI_IMG)
+$(EFI_IMG): $(EFI_BIN) $(KERNEL_IMAGE) src/uefi/make_fat.py
+	python3 src/uefi/make_fat.py $(EFI_BIN) $(KERNEL_IMAGE) $(EFI_IMG)
+endif
 
-$(ISO): $(KERNEL) $(EFI_IMG)
+$(ISO): $(ISO_DEPS)
 	rm -f $(ISO)
-	xorriso -as mkisofs -o $(ISO) \
-		-b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table \
-		-eltorito-alt-boot -e efi.img -no-emul-boot \
-		$(ISO_DIR)
+	xorriso -as mkisofs -o $(ISO) $(ISO_BOOT_ARGS) $(ISO_DIR)
 
 clean:
-	rm -f src/*.o src/sys/*.o src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(ISO_DIR)/$(KERNEL) test_host
+	rm -f src/*.o src/sys/*.o src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) test_host
 
 test: tests/test_host.c src/sys/ramfs.c
 	gcc -Wall -Wextra -Isrc tests/test_host.c -o test_host
 	./test_host
 	rm -f test_host
 
-.PHONY: all run debug run-uefi debug-uefi clean test
+.PHONY: all run debug clean test
+ifneq ($(OS),Windows_NT)
+.PHONY: run-uefi debug-uefi
+endif

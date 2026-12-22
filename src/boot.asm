@@ -28,4 +28,6 @@ section .bss
 resb 8192                       ; Reservamos 8KB para la pila (stack)
 stack_space:
 
+%if !WIN32
 section .note.GNU-stack noalloc noexec nowrite progbits
+%endif

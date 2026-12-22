@@ -1,6 +1,8 @@
 #ifndef FUNCTIONS_H
 #define FUNCTIONS_H
 
+#include <stddef.h>
+
 extern char command_buffer[80];
 extern int buffer_idx;
 
@@ -14,5 +16,6 @@ void print_set_capture(char *buf, unsigned int capacity, unsigned int *out_len);
 void halt(void);
 void strcpy(char *dest, const char *src);
 void trim(char *str);
+void *memset(void *destination, int value, size_t count);
 
 #endif

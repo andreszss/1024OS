@@ -50,10 +50,6 @@ void itoa(int n, char *str) {
 }
 
 // uptime calculado con el reloj de tiempo real (RTC / CMOS)
-struct rtc_time {
-    unsigned char sec, min, hour, day, mon, year;
-};
-
 static unsigned int boot_time = 0;
 static int boot_time_valid = 0;
 

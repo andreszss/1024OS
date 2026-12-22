@@ -112,6 +112,14 @@ void halt(void) {
     }
 }
 
+void *memset(void *destination, int value, size_t count) {
+    unsigned char *bytes = (unsigned char *)destination;
+    for (size_t i = 0; i < count; i++) {
+        bytes[i] = (unsigned char)value;
+    }
+    return destination;
+}
+
 void strcpy(char *dest, const char *src) {
     while ((*dest++ = *src++));
 }

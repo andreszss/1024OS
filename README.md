@@ -86,6 +86,9 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
  $ pacman -S mingw-w64-i686-toolchain nasm make xorriso
  ```
 
+En Windows, `make` genera una ISO de arranque BIOS. En Linux se genera una ISO
+hibrida BIOS + UEFI.
+
 ---
 
 # Compilar
