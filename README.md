@@ -87,7 +87,7 @@ This project is an experiment in operating system development from scratch, opti
  $ pacman -S mingw-w64-i686-toolchain nasm make xorriso
  ```
 
-On both Linux and Windows, `make` generates a hybrid BIOS + UEFI ISO (`1024OS.iso`).
+On Linux, `make` generates a hybrid BIOS + UEFI ISO (`1024OS.iso`) when an x86_64 ELF toolchain is available. If it is not available (including the default native Windows toolchain), `make` automatically falls back to a BIOS-only ISO; use WSL/Linux or override `EFI_CC` and `EFI_LD` to build the hybrid image.
 On UEFI a GOP graphics mode of at least 640x480 is selected and the VGA functions (`vgatest`, `vgademo`, `vgaui`, `tetris`, `desktop`) delegate to the linear framebuffer; on legacy BIOS the standard VGA mode 13h is used.
 
 ---
