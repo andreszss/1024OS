@@ -5,8 +5,8 @@ section .multiboot
     dd 0x07                     ; Alinear módulos, memoria y solicitar modo gráfico
     dd - (0x1BADB002 + 0x07)    ; Checksum
     dd 0                         ; Solicitar modo gráfico lineal
-    dd 640                       ; Resolución VBE preferida
-    dd 480
+    dd 800                       ; Resolución VBE preferida (SVGA)
+    dd 600
     dd 32
 
 section .text

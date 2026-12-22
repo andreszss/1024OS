@@ -182,7 +182,7 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
     UINT32 chosen_mode = gop->Mode->Mode;
     int need_switch = (info->PixelFormat == PixelBltOnly ||
                        info->HorizontalResolution < 640u ||
-                       info->VerticalResolution < 400u);
+                       info->VerticalResolution < 480u);
 
     if (need_switch) {
         UINT32 best_score = 0;
@@ -192,7 +192,8 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
             UINTN mi_size = 0;
             if (EFI_ERROR(gop->QueryMode(gop, m, &mi_size, &mi)) || !mi) continue;
             if (mi->PixelFormat == PixelBltOnly) continue;
-            if (mi->HorizontalResolution < 640u || mi->VerticalResolution < 400u) continue;
+            if (mi->HorizontalResolution < 640u ||
+                mi->VerticalResolution < 480u) continue;
 
             UINT32 score = 1;
             if (mi->HorizontalResolution == 800u && mi->VerticalResolution == 600u) score = 100;
