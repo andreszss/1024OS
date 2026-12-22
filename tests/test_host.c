@@ -3,11 +3,22 @@
 #include <assert.h>
 
 /* Host stubs for kernel functions used by ramfs.c */
-void *kmalloc(unsigned int size) { return malloc(size); }
-int kfree(void *ptr) { free(ptr); return 0; }
-void print(const char *str, unsigned char color) { (void)str; (void)color; }
+void *kmalloc(unsigned int size) {
+    return malloc(size);
+}
+int kfree(void *ptr) {
+    free(ptr);
+    return 0;
+}
+void print(const char *str, unsigned char color) {
+    (void)str;
+    (void)color;
+}
 int strcmp(const char *s1, const char *s2) {
-    while (*s1 && (*s1 == *s2)) { s1++; s2++; }
+    while (*s1 && (*s1 == *s2)) {
+        s1++;
+        s2++;
+    }
     return *(const unsigned char *)s1 - *(const unsigned char *)s2;
 }
 #define strcpy host_strcpy
@@ -15,8 +26,8 @@ void host_strcpy(char *dest, const char *src) {
     while ((*dest++ = *src++));
 }
 
-#include "../src/sys/ramfs.c"
-#include "../src/sys/variables.c"
+#include "../src/fs/ramfs.c"
+#include "../src/lib/variables.c"
 #undef strcpy
 
 static int found_test_file;
@@ -57,12 +68,11 @@ int main(void) {
     assert(ramfs_write("docs/nested/note.txt", "nested data") == 0);
     char file_contents[32];
     unsigned int file_size = 0;
-    assert(ramfs_read_file("docs/nested/note.txt", file_contents,
-                           sizeof(file_contents), &file_size) == 0);
+    assert(ramfs_read_file("docs/nested/note.txt", file_contents, sizeof(file_contents),
+                           &file_size) == 0);
     assert(file_size == 11);
     assert(strcmp(file_contents, "nested data") == 0);
-    assert(ramfs_read_file("docs/nested/note.txt", file_contents, 4,
-                           &file_size) == -1);
+    assert(ramfs_read_file("docs/nested/note.txt", file_contents, 4, &file_size) == -1);
     assert(ramfs_visit_directory("docs/nested/", check_nested_entry, &nested) == 0);
     assert(nested.found_file);
     assert(ramfs_rm("docs") == -1);

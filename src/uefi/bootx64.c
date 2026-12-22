@@ -1,15 +1,15 @@
 #include "efi.h"
 
-#define MULTIBOOT_BOOTLOADER_MAGIC      0x2BADB002u
-#define MULTIBOOT_INFO_MEMORY_MAP       (1u << 6)
+#define MULTIBOOT_BOOTLOADER_MAGIC 0x2BADB002u
+#define MULTIBOOT_INFO_MEMORY_MAP (1u << 6)
 #define MULTIBOOT_INFO_FRAMEBUFFER_INFO (1u << 12)
 
 #define ELF_MAGIC 0x464C457Fu
-#define PT_LOAD   1u
+#define PT_LOAD 1u
 
 #define SERIAL_COM1 0x3F8u
 
-#define MAX_MMAP_ENTRIES   256u
+#define MAX_MMAP_ENTRIES 256u
 #define BOOT_INFO_MAX_ADDR 0x00FFFFFFULL
 #define TRAMPOLINE_MAX_ADDR 0x00FFFFFFULL
 
@@ -39,14 +39,14 @@ typedef struct __attribute__((packed)) {
     UINT32 framebuffer_pitch;
     UINT32 framebuffer_width;
     UINT32 framebuffer_height;
-    UINT8  framebuffer_bpp;
-    UINT8  framebuffer_type;
-    UINT8  framebuffer_red_pos;
-    UINT8  framebuffer_red_size;
-    UINT8  framebuffer_green_pos;
-    UINT8  framebuffer_green_size;
-    UINT8  framebuffer_blue_pos;
-    UINT8  framebuffer_blue_size;
+    UINT8 framebuffer_bpp;
+    UINT8 framebuffer_type;
+    UINT8 framebuffer_red_pos;
+    UINT8 framebuffer_red_size;
+    UINT8 framebuffer_green_pos;
+    UINT8 framebuffer_green_size;
+    UINT8 framebuffer_blue_pos;
+    UINT8 framebuffer_blue_size;
 } MultibootInfo;
 
 typedef struct __attribute__((packed)) {
@@ -58,11 +58,11 @@ typedef struct __attribute__((packed)) {
 
 typedef struct __attribute__((packed)) {
     UINT32 e_ident_magic;
-    UINT8  e_ident_class;
-    UINT8  e_ident_data;
-    UINT8  e_ident_version;
-    UINT8  e_ident_osabi;
-    UINT8  e_ident_pad[8];
+    UINT8 e_ident_class;
+    UINT8 e_ident_data;
+    UINT8 e_ident_version;
+    UINT8 e_ident_osabi;
+    UINT8 e_ident_pad[8];
     UINT16 e_type;
     UINT16 e_machine;
     UINT32 e_version;
@@ -93,25 +93,21 @@ extern UINT8 uefi_trampoline_start[];
 extern UINT8 uefi_trampoline_end[];
 
 static const EFI_GUID g_loaded_image_guid = {
-    0x5B1B31A1u, 0x9562u, 0x11D2u, { 0x8Eu, 0x3Fu, 0x00u, 0xA0u, 0xC9u, 0x69u, 0x72u, 0x3Bu }
-};
+    0x5B1B31A1u, 0x9562u, 0x11D2u, {0x8Eu, 0x3Fu, 0x00u, 0xA0u, 0xC9u, 0x69u, 0x72u, 0x3Bu}};
 static const EFI_GUID g_simple_fs_guid = {
-    0x964E5B22u, 0x6459u, 0x11D2u, { 0x8Eu, 0x39u, 0x00u, 0xA0u, 0xC9u, 0x69u, 0x72u, 0x3Bu }
-};
+    0x964E5B22u, 0x6459u, 0x11D2u, {0x8Eu, 0x39u, 0x00u, 0xA0u, 0xC9u, 0x69u, 0x72u, 0x3Bu}};
 static const EFI_GUID g_file_info_guid = {
-    0x09576E92u, 0x6D3Fu, 0x11D2u, { 0x8Eu, 0x39u, 0x00u, 0xA0u, 0xC9u, 0x69u, 0x72u, 0x3Bu }
-};
+    0x09576E92u, 0x6D3Fu, 0x11D2u, {0x8Eu, 0x39u, 0x00u, 0xA0u, 0xC9u, 0x69u, 0x72u, 0x3Bu}};
 static const EFI_GUID g_gop_guid = {
-    0x9042A9DEu, 0x23DCu, 0x4A38u, { 0x96u, 0xFBu, 0x7Au, 0xDEu, 0xD0u, 0x80u, 0x51u, 0x6Au }
-};
+    0x9042A9DEu, 0x23DCu, 0x4A38u, {0x96u, 0xFBu, 0x7Au, 0xDEu, 0xD0u, 0x80u, 0x51u, 0x6Au}};
 
 static inline void outb(UINT16 port, UINT8 val) {
-    asm volatile ("outb %0, %1" : : "a"(val), "Nd"(port));
+    asm volatile("outb %0, %1" : : "a"(val), "Nd"(port));
 }
 
 static inline UINT8 inb(UINT16 port) {
     UINT8 ret;
-    asm volatile ("inb %1, %0" : "=a"(ret) : "Nd"(port));
+    asm volatile("inb %1, %0" : "=a"(ret) : "Nd"(port));
     return ret;
 }
 
@@ -175,7 +171,7 @@ typedef struct {
 
 typedef struct UefiTextIn {
     void *Reset;
-    EFI_STATUS (__attribute__((ms_abi)) *ReadKeyStroke)(struct UefiTextIn *This, UefiInputKey *Key);
+    EFI_STATUS(__attribute__((ms_abi)) * ReadKeyStroke)(struct UefiTextIn *This, UefiInputKey *Key);
     void *WaitForKey;
 } UefiTextIn;
 
@@ -226,7 +222,7 @@ static void uefi_boot_countdown(EFI_SYSTEM_TABLE *st, EFI_BOOT_SERVICES *bs) {
                         con_puts(st, u"Commands: boot, help, reboot\r\n");
                     } else if (uefi_streq(cmd, u"reboot")) {
                         outb(0x64, 0xFE);
-                        for (;;) asm volatile ("hlt");
+                        for (;;) asm volatile("hlt");
                     } else {
                         con_puts(st, u"Unknown command\r\n");
                     }
@@ -279,8 +275,7 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
 
     EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info = gop->Mode->Info;
     UINT32 chosen_mode = gop->Mode->Mode;
-    int need_switch = (info->PixelFormat == PixelBltOnly ||
-                       info->HorizontalResolution < 640u ||
+    int need_switch = (info->PixelFormat == PixelBltOnly || info->HorizontalResolution < 640u ||
                        info->VerticalResolution < 480u);
 
     if (need_switch) {
@@ -291,15 +286,19 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
             UINTN mi_size = 0;
             if (EFI_ERROR(gop->QueryMode(gop, m, &mi_size, &mi)) || !mi) continue;
             if (mi->PixelFormat == PixelBltOnly) continue;
-            if (mi->HorizontalResolution < 640u ||
-                mi->VerticalResolution < 480u) continue;
+            if (mi->HorizontalResolution < 640u || mi->VerticalResolution < 480u) continue;
 
             UINT32 score = 1;
-            if (mi->HorizontalResolution == 800u && mi->VerticalResolution == 600u) score = 100;
-            else if (mi->HorizontalResolution == 1024u && mi->VerticalResolution == 768u) score = 95;
-            else if (mi->HorizontalResolution == 1280u && mi->VerticalResolution == 800u) score = 90;
-            else if (mi->HorizontalResolution == 640u && mi->VerticalResolution == 480u) score = 80;
-            else if (mi->HorizontalResolution <= 1280u && mi->VerticalResolution <= 1024u) score = 50;
+            if (mi->HorizontalResolution == 800u && mi->VerticalResolution == 600u)
+                score = 100;
+            else if (mi->HorizontalResolution == 1024u && mi->VerticalResolution == 768u)
+                score = 95;
+            else if (mi->HorizontalResolution == 1280u && mi->VerticalResolution == 800u)
+                score = 90;
+            else if (mi->HorizontalResolution == 640u && mi->VerticalResolution == 480u)
+                score = 80;
+            else if (mi->HorizontalResolution <= 1280u && mi->VerticalResolution <= 1024u)
+                score = 50;
 
             if (score > best_score) {
                 best_score = score;
@@ -322,13 +321,19 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
 
     UINT8 rpos = 0, rsize = 0, gpos = 0, gsize = 0, bpos = 0, bsize = 0;
     if (info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor) {
-        rpos = 0; rsize = 8;
-        gpos = 8; gsize = 8;
-        bpos = 16; bsize = 8;
+        rpos = 0;
+        rsize = 8;
+        gpos = 8;
+        gsize = 8;
+        bpos = 16;
+        bsize = 8;
     } else if (info->PixelFormat == PixelBlueGreenRedReserved8BitPerColor) {
-        bpos = 0; bsize = 8;
-        gpos = 8; gsize = 8;
-        rpos = 16; rsize = 8;
+        bpos = 0;
+        bsize = 8;
+        gpos = 8;
+        gsize = 8;
+        rpos = 16;
+        rsize = 8;
     } else if (info->PixelFormat == PixelBitMask) {
         mask_to_pos_size(info->PixelInformation.RedMask, &rpos, &rsize);
         mask_to_pos_size(info->PixelInformation.GreenMask, &gpos, &gsize);
@@ -357,8 +362,8 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
     return 1;
 }
 
-static EFI_STATUS read_kernel_file(EFI_HANDLE image_handle, EFI_BOOT_SERVICES *bs,
-                                   UINT8 **out_buf, UINTN *out_size) {
+static EFI_STATUS read_kernel_file(EFI_HANDLE image_handle, EFI_BOOT_SERVICES *bs, UINT8 **out_buf,
+                                   UINTN *out_size) {
     EFI_LOADED_IMAGE_PROTOCOL *loaded = NULL;
     EFI_STATUS status = bs->HandleProtocol(image_handle, &g_loaded_image_guid, (void **)&loaded);
     if (EFI_ERROR(status) || !loaded) return status;
@@ -417,8 +422,8 @@ static EFI_STATUS read_kernel_file(EFI_HANDLE image_handle, EFI_BOOT_SERVICES *b
     return EFI_SUCCESS;
 }
 
-static int parse_elf32_bounds(const UINT8 *buf, UINTN size,
-                              UINT32 *entry_out, UINT64 *min_out, UINT64 *max_out) {
+static int parse_elf32_bounds(const UINT8 *buf, UINTN size, UINT32 *entry_out, UINT64 *min_out,
+                              UINT64 *max_out) {
     if (size < sizeof(Elf32Ehdr)) return 0;
     const Elf32Ehdr *eh = (const Elf32Ehdr *)buf;
     if (eh->e_ident_magic != ELF_MAGIC) return 0;
@@ -463,15 +468,12 @@ static void load_elf32_segments(const UINT8 *buf) {
 }
 
 static int uefi_mem_is_usable(UINT32 type) {
-    return (type == EfiConventionalMemory ||
-            type == EfiLoaderCode ||
-            type == EfiLoaderData ||
-            type == EfiBootServicesCode ||
-            type == EfiBootServicesData);
+    return (type == EfiConventionalMemory || type == EfiLoaderCode || type == EfiLoaderData ||
+            type == EfiBootServicesCode || type == EfiBootServicesData);
 }
 
-static void append_mmap_entry(MultibootMmapEntry *out, UINT32 *count,
-                              UINT64 base, UINT64 len, UINT32 type) {
+static void append_mmap_entry(MultibootMmapEntry *out, UINT32 *count, UINT64 base, UINT64 len,
+                              UINT32 type) {
     if (len == 0) return;
     if (*count > 0) {
         MultibootMmapEntry *prev = &out[*count - 1];
@@ -488,9 +490,8 @@ static void append_mmap_entry(MultibootMmapEntry *out, UINT32 *count,
     (*count)++;
 }
 
-static void add_range_excluding(MultibootMmapEntry *out, UINT32 *count,
-                                UINT64 base, UINT64 len, UINT32 type,
-                                UINT64 res_start, UINT64 res_end) {
+static void add_range_excluding(MultibootMmapEntry *out, UINT32 *count, UINT64 base, UINT64 len,
+                                UINT32 type, UINT64 res_start, UINT64 res_end) {
     UINT64 end = base + len;
     if (type != 1u || end <= res_start || base >= res_end) {
         append_mmap_entry(out, count, base, len, type);
@@ -507,9 +508,9 @@ static void add_range_excluding(MultibootMmapEntry *out, UINT32 *count,
     }
 }
 
-static void build_multiboot_mmap(MultibootInfo *mbi, MultibootMmapEntry *out,
-                                 const UINT8 *efi_map, UINTN map_size, UINTN desc_size,
-                                 UINT64 res_start, UINT64 res_end) {
+static void build_multiboot_mmap(MultibootInfo *mbi, MultibootMmapEntry *out, const UINT8 *efi_map,
+                                 UINTN map_size, UINTN desc_size, UINT64 res_start,
+                                 UINT64 res_end) {
     UINT32 count = 0;
     for (UINTN off = 0; off + desc_size <= map_size; off += desc_size) {
         const EFI_MEMORY_DESCRIPTOR *d = (const EFI_MEMORY_DESCRIPTOR *)(efi_map + off);
@@ -527,14 +528,14 @@ static int ranges_overlap(UINT64 a0, UINT64 a1, UINT64 b0, UINT64 b1) {
     return a0 < b1 && b0 < a1;
 }
 
-static EFI_STATUS alloc_safe_low_pages(EFI_BOOT_SERVICES *bs, UINTN pages,
-                                       UINT64 avoid_start, UINT64 avoid_end,
-                                       EFI_PHYSICAL_ADDRESS *out_addr) {
+static EFI_STATUS alloc_safe_low_pages(EFI_BOOT_SERVICES *bs, UINTN pages, UINT64 avoid_start,
+                                       UINT64 avoid_end, EFI_PHYSICAL_ADDRESS *out_addr) {
     UINT64 size = (UINT64)pages * 4096ULL;
     EFI_PHYSICAL_ADDRESS limit = BOOT_INFO_MAX_ADDR;
     for (int attempt = 0; attempt < 8; attempt++) {
         EFI_PHYSICAL_ADDRESS addr = limit;
-        EFI_STATUS status = bs->AllocatePages(EFI_ALLOCATE_MAX_ADDRESS, EfiLoaderData, pages, &addr);
+        EFI_STATUS status =
+            bs->AllocatePages(EFI_ALLOCATE_MAX_ADDRESS, EfiLoaderData, pages, &addr);
         if (EFI_ERROR(status)) return status;
         if (!ranges_overlap(addr, addr + size, avoid_start, avoid_end)) {
             *out_addr = addr;
@@ -547,8 +548,8 @@ static EFI_STATUS alloc_safe_low_pages(EFI_BOOT_SERVICES *bs, UINTN pages,
     return EFI_NOT_FOUND;
 }
 
-__attribute__((section(".text.efi_main")))
-EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
+__attribute__((section(".text.efi_main"))) EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle,
+                                                                      EFI_SYSTEM_TABLE *st) {
     EFI_BOOT_SERVICES *bs = st->BootServices;
     bs->SetWatchdogTimer(0, 0, 0, NULL);
 
@@ -568,7 +569,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     if (EFI_ERROR(status)) {
         con_puts(st, u"Error: failed to read \\1024\r\n");
         serial_puts("[uefi] failed to read kernel file\n");
-        for (;;) asm volatile ("hlt");
+        for (;;) asm volatile("hlt");
     }
     con_puts(st, u"Loading /1024... ");
     con_put_dec(st, kernel_size);
@@ -580,7 +581,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     if (!parse_elf32_bounds(kernel_buf, kernel_size, &entry_addr, &kmin, &kmax)) {
         con_puts(st, u"Error: invalid ELF32 kernel\r\n");
         serial_puts("[uefi] invalid ELF32 kernel\n");
-        for (;;) asm volatile ("hlt");
+        for (;;) asm volatile("hlt");
     }
     serial_puts("[uefi] ELF32 entry=");
     serial_hex64(entry_addr);
@@ -597,7 +598,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     if (EFI_ERROR(status)) {
         con_puts(st, u"Error: out of memory for MultibootInfo\r\n");
         serial_puts("[uefi] failed to alloc boot_info\n");
-        for (;;) asm volatile ("hlt");
+        for (;;) asm volatile("hlt");
     }
     MultibootInfo *mbi = (MultibootInfo *)(UINTN)boot_info_addr;
     mem_zero(mbi, boot_info_pages * 4096u);
@@ -609,7 +610,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     if (EFI_ERROR(status)) {
         con_puts(st, u"Error: out of memory for trampoline\r\n");
         serial_puts("[uefi] failed to alloc trampoline\n");
-        for (;;) asm volatile ("hlt");
+        for (;;) asm volatile("hlt");
     }
     UINTN tramp_size = (UINTN)(uefi_trampoline_end - uefi_trampoline_start);
     mem_copy((void *)(UINTN)tramp_addr, uefi_trampoline_start, tramp_size);
@@ -624,7 +625,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     if (EFI_ERROR(status) || !efi_mmap) {
         con_puts(st, u"Error: out of memory for UEFI memory map\r\n");
         serial_puts("[uefi] failed to alloc efi_mmap\n");
-        for (;;) asm volatile ("hlt");
+        for (;;) asm volatile("hlt");
     }
 
     UINTN map_size = 0;
@@ -634,41 +635,42 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
 
     for (int retry = 0; retry < 8; retry++) {
         map_size = mmap_buf_size;
-        status = bs->GetMemoryMap(&map_size, (EFI_MEMORY_DESCRIPTOR *)efi_mmap,
-                                  &map_key, &desc_size, &desc_version);
+        status = bs->GetMemoryMap(&map_size, (EFI_MEMORY_DESCRIPTOR *)efi_mmap, &map_key,
+                                  &desc_size, &desc_version);
         if (status == EFI_BUFFER_TOO_SMALL) {
             bs->FreePool(efi_mmap);
             mmap_buf_size = map_size + 4096u;
             status = bs->AllocatePool(EfiLoaderData, mmap_buf_size, (void **)&efi_mmap);
             if (EFI_ERROR(status) || !efi_mmap) {
-                for (;;) asm volatile ("hlt");
+                for (;;) asm volatile("hlt");
             }
             continue;
         }
         if (EFI_ERROR(status)) {
             serial_puts("[uefi] GetMemoryMap failed\n");
-            for (;;) asm volatile ("hlt");
+            for (;;) asm volatile("hlt");
         }
         status = bs->ExitBootServices(image_handle, map_key);
         if (!EFI_ERROR(status)) break;
     }
     if (EFI_ERROR(status)) {
         serial_puts("[uefi] ExitBootServices failed\n");
-        for (;;) asm volatile ("hlt");
+        for (;;) asm volatile("hlt");
     }
 
-    asm volatile ("cli");
+    asm volatile("cli");
     serial_puts("[uefi] ExitBootServices OK, jumping to 1024OS\n");
 
     /* Build Multiboot1 memory map, reserving our boot_info pages */
-    build_multiboot_mmap(mbi, mb_mmap, efi_mmap, map_size, desc_size,
-                         boot_info_addr, boot_info_addr + (UINT64)boot_info_pages * 4096ULL);
+    build_multiboot_mmap(mbi, mb_mmap, efi_mmap, map_size, desc_size, boot_info_addr,
+                         boot_info_addr + (UINT64)boot_info_pages * 4096ULL);
 
     /* Copy ELF32 kernel PT_LOAD segments into place */
     load_elf32_segments(kernel_buf);
 
     /* Jump to 64->32 trampoline (System V ABI: rdi=entry, rsi=mbi, rdx=tramp_base) */
-    typedef void (*TrampolineFn)(UINT32 entry, UINT32 mbi_addr, UINT64 tramp_base) __attribute__((noreturn));
+    typedef void (*TrampolineFn)(UINT32 entry, UINT32 mbi_addr, UINT64 tramp_base)
+        __attribute__((noreturn));
     TrampolineFn tramp = (TrampolineFn)(UINTN)tramp_addr;
     tramp(entry_addr, (UINT32)(UINTN)mbi, (UINT64)tramp_addr);
 }

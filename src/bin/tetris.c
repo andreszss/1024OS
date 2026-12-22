@@ -1,9 +1,9 @@
-#include <sys/fb.h>
-#include <sys/functions.h>
-#include <sys/hardware.h>
-#include <sys/interrupts.h>
-#include <sys/keyboard.h>
-#include <sys/vga.h>
+#include <arch/interrupts.h>
+#include <drivers/fb.h>
+#include <drivers/hardware.h>
+#include <drivers/keyboard.h>
+#include <drivers/vga.h>
+#include <lib/functions.h>
 
 #define TETRIS_WIDTH 10
 #define TETRIS_HEIGHT 20
@@ -19,8 +19,7 @@ static const unsigned char pieces[7][4][4] = {
     {{0, 6, 3, 0}, {1, 3, 2, 0}, {0, 6, 3, 0}, {1, 3, 2, 0}},
     {{0, 3, 6, 0}, {2, 3, 1, 0}, {0, 3, 6, 0}, {2, 3, 1, 0}},
     {{1, 1, 3, 0}, {4, 7, 0, 0}, {3, 2, 2, 0}, {0, 7, 1, 0}},
-    {{2, 2, 3, 0}, {0, 7, 4, 0}, {3, 1, 1, 0}, {1, 7, 0, 0}}
-};
+    {{2, 2, 3, 0}, {0, 7, 4, 0}, {3, 1, 1, 0}, {1, 7, 0, 0}}};
 
 static const unsigned char piece_colors[7] = {11, 14, 13, 10, 12, 9, 6};
 static unsigned char board[TETRIS_HEIGHT][TETRIS_WIDTH];
@@ -46,8 +45,7 @@ static int piece_fits(int piece, int rotation, int x, int y) {
             if (!(mask & (1u << col))) continue;
             int board_x = x + col;
             int board_y = y + row;
-            if (board_x < 0 || board_x >= TETRIS_WIDTH ||
-                board_y >= TETRIS_HEIGHT) return 0;
+            if (board_x < 0 || board_x >= TETRIS_WIDTH || board_y >= TETRIS_HEIGHT) return 0;
             if (board_y >= 0 && board[board_y][board_x]) return 0;
         }
     }
@@ -68,8 +66,7 @@ static void draw_cell(int x, int y, unsigned char color) {
     vga_fill_rect(px, py + TETRIS_CELL - 1, TETRIS_CELL, 1, 8);
 }
 
-static void draw_piece(int piece, int rotation, int x, int y,
-                       unsigned char color) {
+static void draw_piece(int piece, int rotation, int x, int y, unsigned char color) {
     for (int row = 0; row < 4; row++) {
         unsigned char mask = pieces[piece][rotation][row];
         for (int col = 0; col < 4; col++) {
@@ -86,17 +83,14 @@ static void draw_board(void) {
             draw_cell(x, y, board[y][x] ? piece_colors[board[y][x] - 1] : 0);
         }
     }
-    draw_piece(current_piece, current_rotation, current_x, current_y,
-               piece_colors[current_piece]);
+    draw_piece(current_piece, current_rotation, current_x, current_y, piece_colors[current_piece]);
 }
 
 static void draw_static_screen(void) {
     vga_fill_rect(0, 0, VGA_WIDTH, VGA_HEIGHT, 0);
-    vga_fill_rect(TETRIS_BOARD_X - 2, TETRIS_BOARD_Y - 2,
-                  TETRIS_WIDTH * TETRIS_CELL + 4,
+    vga_fill_rect(TETRIS_BOARD_X - 2, TETRIS_BOARD_Y - 2, TETRIS_WIDTH * TETRIS_CELL + 4,
                   TETRIS_HEIGHT * TETRIS_CELL + 4, 8);
-    vga_fill_rect(TETRIS_BOARD_X, TETRIS_BOARD_Y,
-                  TETRIS_WIDTH * TETRIS_CELL,
+    vga_fill_rect(TETRIS_BOARD_X, TETRIS_BOARD_Y, TETRIS_WIDTH * TETRIS_CELL,
                   TETRIS_HEIGHT * TETRIS_CELL, 0);
     vga_draw_string(12, 12, "TETRIS", 14);
     vga_draw_string(198, 24, "SCORE", 11);
@@ -119,17 +113,14 @@ static void draw_status(void) {
     vga_draw_string(198, 80, number, 15);
     draw_board();
     if (game_over) {
-        vga_fill_rect(TETRIS_BOARD_X + 1, TETRIS_BOARD_Y + 64,
-                      TETRIS_WIDTH * TETRIS_CELL - 2, 36, 4);
-        vga_draw_string(TETRIS_BOARD_X + 4, TETRIS_BOARD_Y + 68,
-                        "GAME OVER", 15);
-        vga_draw_string(TETRIS_BOARD_X + 12, TETRIS_BOARD_Y + 84,
-                        "Q / ESC", 15);
+        vga_fill_rect(TETRIS_BOARD_X + 1, TETRIS_BOARD_Y + 64, TETRIS_WIDTH * TETRIS_CELL - 2, 36,
+                      4);
+        vga_draw_string(TETRIS_BOARD_X + 4, TETRIS_BOARD_Y + 68, "GAME OVER", 15);
+        vga_draw_string(TETRIS_BOARD_X + 12, TETRIS_BOARD_Y + 84, "Q / ESC", 15);
     } else if (paused) {
-        vga_fill_rect(TETRIS_BOARD_X + 1, TETRIS_BOARD_Y + 72,
-                      TETRIS_WIDTH * TETRIS_CELL - 2, 20, 8);
-        vga_draw_string(TETRIS_BOARD_X + 16, TETRIS_BOARD_Y + 74,
-                        "PAUSED", 14);
+        vga_fill_rect(TETRIS_BOARD_X + 1, TETRIS_BOARD_Y + 72, TETRIS_WIDTH * TETRIS_CELL - 2, 20,
+                      8);
+        vga_draw_string(TETRIS_BOARD_X + 16, TETRIS_BOARD_Y + 74, "PAUSED", 14);
     }
 }
 
@@ -197,8 +188,7 @@ static void drop_piece(void) {
 
 static void hard_drop_piece(void) {
     int distance = 0;
-    while (piece_fits(current_piece, current_rotation,
-                      current_x, current_y + 1)) {
+    while (piece_fits(current_piece, current_rotation, current_x, current_y + 1)) {
         current_y++;
         distance++;
     }
@@ -252,13 +242,11 @@ int _start(void) {
                 hard_drop_piece();
                 changed = 1;
             } else if (extended && scancode == 0x4B &&
-                       piece_fits(current_piece, current_rotation,
-                                  current_x - 1, current_y)) {
+                       piece_fits(current_piece, current_rotation, current_x - 1, current_y)) {
                 current_x--;
                 changed = 1;
             } else if (extended && scancode == 0x4D &&
-                       piece_fits(current_piece, current_rotation,
-                                  current_x + 1, current_y)) {
+                       piece_fits(current_piece, current_rotation, current_x + 1, current_y)) {
                 current_x++;
                 changed = 1;
             } else if (extended && scancode == 0x50) {
@@ -277,9 +265,12 @@ int _start(void) {
 
         unsigned int ticks = pit_get_ticks();
         unsigned int interval = TETRIS_DROP_TICKS;
-        if (lines_cleared >= 20) interval = 8;
-        else if (lines_cleared >= 10) interval = 15;
-        else if (lines_cleared >= 5) interval = 25;
+        if (lines_cleared >= 20)
+            interval = 8;
+        else if (lines_cleared >= 10)
+            interval = 15;
+        else if (lines_cleared >= 5)
+            interval = 25;
         if (!paused && !game_over && ticks - last_drop >= interval) {
             drop_piece();
             last_drop = ticks;

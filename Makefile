@@ -18,17 +18,25 @@ EFI_CFLAGS = -m64 -ffreestanding -fno-builtin -fPIC -fshort-wchar -mno-red-zone 
              -mno-mmx -mno-sse -mno-sse2 -fno-stack-protector \
              -fno-asynchronous-unwind-tables -O2 -Wall -Wextra
 
-SYS_SRCS = $(wildcard src/sys/*.c)
-SYS_OBJS = $(SYS_SRCS:.c=.o)
-OBJS = src/boot.o src/interrupts.o src/kernel.o $(SYS_OBJS)
+KERNEL_SRCS = $(wildcard src/kernel/*.c src/arch/*.c src/drivers/*.c \
+              src/exec/*.c src/fs/*.c src/lib/*.c src/mm/*.c src/shell/*.c)
+KERNEL_OBJS = $(KERNEL_SRCS:.c=.o)
+ASM_OBJS = src/arch/asm/boot.o src/arch/asm/interrupts.o
+OBJS = $(ASM_OBJS) $(KERNEL_OBJS)
 EFI_OBJS = src/uefi/bootx64.o src/uefi/trampoline.o
+
+KERNEL_SYMS = .kernel.syms
+BIN_PROGS = $(ISO_DIR)/bin/hello $(ISO_DIR)/bin/whoami $(ISO_DIR)/bin/credits \
+            $(ISO_DIR)/bin/arch $(ISO_DIR)/bin/id $(ISO_DIR)/bin/tetris \
+            $(ISO_DIR)/bin/desktop
+BIN_LDS ?= src/bin/bin.lds
 
 ifeq ($(OS),Windows_NT)
 ASM_FORMAT = win32
 CC = i686-w64-mingw32-gcc
 CFLAGS += -mno-stack-arg-probe
 define LINK_KERNEL
-	ld -m i386pe --image-base 0x100000 -T src/linker.ld $(OBJS) -o temp.elf
+	ld -m i386pe --image-base 0x100000 -T src/kernel/linker.ld $(OBJS) -o temp.elf
 	objcopy --change-section-vma .text=0x100000 --change-section-lma .text=0x100000 \
 		-O elf32-i386 temp.elf $(KERNEL_IMAGE)
 	rm -f temp.elf
@@ -42,7 +50,7 @@ EFI_CC = $(CC)
 EFI_LD = ld
 EFI_ASM_FORMAT = elf64
 define LINK_KERNEL
-	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld $(OBJS) -o $(KERNEL_IMAGE)
+	ld -m elf_i386 --no-warn-rwx-segments -T src/kernel/linker.ld $(OBJS) -o $(KERNEL_IMAGE)
 endef
 EFI_DEPS = $(EFI_IMG)
 ISO_DEPS = $(KERNEL_IMAGE) $(EFI_IMG)
@@ -51,11 +59,7 @@ ISO_BOOT_ARGS = -b boot.bin -c boot.cat -no-emul-boot -boot-load-size 4 \
 endif
 
 all: $(ISO)
-ifeq ($(OS),Windows_NT)
 	@echo "-> iso generated successfully (BIOS + UEFI)"
-else
-	@echo "-> iso generated successfully (BIOS + UEFI)"
-endif
 
 run: $(ISO)
 	$(QEMU) -m $(QEMU_MEMORY) -cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none
@@ -75,19 +79,19 @@ debug-uefi: $(ISO)
 		-cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
 endif
 
-src/boot.o: src/boot.asm
-	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) src/boot.asm -o src/boot.o
+src/arch/asm/boot.o: src/arch/asm/boot.asm
+	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) $< -o $@
 
-src/interrupts.o: src/interrupts.asm
-	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) src/interrupts.asm -o src/interrupts.o
+src/arch/asm/interrupts.o: src/arch/asm/interrupts.asm
+	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) $< -o $@
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(KERNEL_IMAGE): $(OBJS) src/linker.ld
+$(KERNEL_IMAGE): $(OBJS) src/kernel/linker.ld
 	mkdir -p $(ISO_DIR)
 	$(call LINK_KERNEL)
-	rm -f src/*.o src/sys/*.o
+	rm -f $(OBJS)
 
 ifneq ($(OS),Windows_NT)
 src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h
@@ -107,20 +111,14 @@ endif
 $(EFI_IMG): $(EFI_BIN) $(KERNEL_IMAGE) src/uefi/make_fat.py
 	python3 src/uefi/make_fat.py $(EFI_BIN) $(KERNEL_IMAGE) $(EFI_IMG)
 
-KERNEL_SYMS = .kernel.syms
-BIN_PROGS = $(ISO_DIR)/bin/hello $(ISO_DIR)/bin/whoami $(ISO_DIR)/bin/credits \
-            $(ISO_DIR)/bin/arch $(ISO_DIR)/bin/id $(ISO_DIR)/bin/tetris \
-            $(ISO_DIR)/bin/desktop
-BIN_LDS ?= src/bin/bin.lds
-
 $(KERNEL_SYMS): $(KERNEL_IMAGE)
 	nm -g --defined-only $(KERNEL_IMAGE) | awk '$$2 ~ /^[TtDdBbRrCc]$$/ && $$3 != "_start" {print "--defsym " $$3 "=0x" $$1}' > $@
 
 $(ISO_DIR)/bin/desktop: BIN_LDS = src/bin/desktop.lds
 
-$(ISO_DIR)/bin/%: src/bin/%.c src/bin/bin.lds src/bin/desktop.lds $(KERNEL_SYMS)
+$(ISO_DIR)/bin/%: src/bin/%.c src/bin/bin.lds src/bin/desktop.lds src/bin/syscall.h $(KERNEL_SYMS)
 	mkdir -p $(ISO_DIR)/bin
-	$(CC) $(CFLAGS) -nostdlib -no-pie -Wl,-T,$(BIN_LDS) -Wl,@$(KERNEL_SYMS) $< -o $@
+	$(CC) $(CFLAGS) -nostdlib -no-pie -Wl,--no-warn-rwx-segments -Wl,-T,$(BIN_LDS) -Wl,@$(KERNEL_SYMS) $< -o $@
 
 $(ISO_DIR)/boot.bin: src/bios/boot_bios.asm
 	mkdir -p $(ISO_DIR)
@@ -131,10 +129,10 @@ $(ISO): $(ISO_DEPS) $(ISO_DIR)/boot.bin $(BIN_PROGS)
 	xorriso -as mkisofs -o $(ISO) $(ISO_BOOT_ARGS) $(ISO_DIR)
 
 clean:
-	rm -f src/*.o src/sys/*.o src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) test_host $(KERNEL_SYMS)
+	rm -f $(OBJS) src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) $(BIN_PROGS) test_host $(KERNEL_SYMS)
 
-test: tests/test_host.c src/sys/ramfs.c
-	gcc -Wall -Wextra -Isrc tests/test_host.c -o test_host
+test: tests/test_host.c src/fs/ramfs.c src/lib/variables.c
+	gcc -Wall -Wextra -fno-builtin -Isrc tests/test_host.c -o test_host
 	./test_host
 	rm -f test_host
 

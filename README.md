@@ -140,15 +140,15 @@ $ cd 1024OS
 ```
  2) Build boot.asm:
 ```shell
-$ nasm -f elf32 src/boot.asm -o src/boot.o
+$ nasm -f elf32 src/arch/asm/boot.asm -o src/arch/asm/boot.o
 ```
  3) Build the binary:
 ```shell
-$ gcc -m32 -ffreestanding -fno-pic -fno-stack-protector -Isrc -c src/kernel.c -o src/kernel.o
+$ gcc -m32 -ffreestanding -fno-pic -fno-stack-protector -Isrc -c src/kernel/kernel.c -o src/kernel/kernel.o
 ```
  4) Link the kernel:
 ```shell
-$ ld -m elf_i386 -T src/linker.ld src/boot.o src/kernel.o -o 1024
+$ ld -m elf_i386 -T src/kernel/linker.ld src/arch/asm/boot.o src/kernel/kernel.o -o 1024
 ```
  5) Move the compiled kernel to the iso folder:
 ```shell
@@ -160,7 +160,7 @@ $ xorriso -as mkisofs -o 1024OS.iso -b isolinux.bin -c boot.cat -no-emul-boot -b
 ```
  7) Clean up temporary files:
 ```shell
-$ rm src/*.o
+$ rm src/arch/asm/*.o src/kernel/*.o
 ```
 
 ---

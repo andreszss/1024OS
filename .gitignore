@@ -5,4 +5,5 @@
 /iso/1024
 src/uefi/bootx64.elf
 src/uefi/BOOTX64.EFI
-.kernel.syms
+/.kernel.syms
+/iso/bin/
