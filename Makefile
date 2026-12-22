@@ -160,7 +160,9 @@ $(ISO): $(ISO_DEPS) $(ISO_DIR)/boot.bin $(BIN_PROGS)
 clean:
 	rm -f $(OBJS) src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) $(BIN_PROGS) $(ISO_DIR)/boot.bin $(ISO_DIR)/boot-test.bin test_host $(KERNEL_SYMS)
 
-test: tests/test_host.c src/fs/ramfs.c src/lib/variables.c src/lib/png.c test-bios-boot
+test: tests/test_host.c src/fs/ramfs.c src/lib/variables.c src/lib/png.c \
+	src/drivers/desktop_gfx.c src/drivers/desktop_gfx.h src/drivers/fb.h src/drivers/vga.h \
+	test-bios-boot
 	gcc -Wall -Wextra -fno-builtin -Isrc tests/test_host.c -o test_host
 	./test_host
 	rm -f test_host

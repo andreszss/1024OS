@@ -29,7 +29,58 @@ void host_strcpy(char *dest, const char *src) {
 #include "../src/fs/ramfs.c"
 #include "../src/lib/variables.c"
 #include "../src/lib/png.c"
+#include "../src/drivers/desktop_gfx.c"
 #undef strcpy
+
+static FramebufferInfo test_framebuffer;
+static unsigned char test_framebuffer_memory[640u * 400u * 4u + 8u * 400u];
+
+int fb_get_config(FramebufferInfo *info) {
+    if (!info || !test_framebuffer.addr) return 0;
+    *info = test_framebuffer;
+    return 1;
+}
+
+unsigned char fb_font_row(unsigned char character, unsigned char row) {
+    (void)character;
+    (void)row;
+    return 0;
+}
+
+void vga_set_palette_entry(unsigned char index, unsigned char red, unsigned char green,
+                           unsigned char blue) {
+    (void)index;
+    (void)red;
+    (void)green;
+    (void)blue;
+}
+
+void vga_fill_rect(int x, int y, int width, int height, unsigned char color) {
+    (void)x;
+    (void)y;
+    (void)width;
+    (void)height;
+    (void)color;
+}
+
+void vga_xor_pixel(int x, int y, unsigned char color) {
+    (void)x;
+    (void)y;
+    (void)color;
+}
+
+void vga_draw_string_small(int x, int y, const char *text, unsigned char color) {
+    (void)x;
+    (void)y;
+    (void)text;
+    (void)color;
+}
+
+void vga_put_pixel(int x, int y, unsigned char color) {
+    (void)x;
+    (void)y;
+    (void)color;
+}
 
 static int found_test_file;
 static int found_test_directory;
@@ -87,7 +138,48 @@ static int png_dynamic_row(unsigned int row, unsigned int width, unsigned int he
     return 1;
 }
 
+static void test_desktop_framebuffer(void) {
+    test_framebuffer.addr = (unsigned long long)(unsigned long)test_framebuffer_memory;
+    test_framebuffer.width = 640;
+    test_framebuffer.height = 400;
+    test_framebuffer.pitch = 640u * 4u;
+    test_framebuffer.bpp = 32;
+    test_framebuffer.type = 1;
+    test_framebuffer.red_pos = 16;
+    test_framebuffer.red_size = 8;
+    test_framebuffer.green_pos = 8;
+    test_framebuffer.green_size = 8;
+    test_framebuffer.blue_pos = 0;
+    test_framebuffer.blue_size = 8;
+    desktop_gfx_init();
+    desktop_gfx_fill_rect(0, 0, 1, 1, 15);
+    desktop_gfx_present();
+    unsigned int *pixels32 = (unsigned int *)test_framebuffer_memory;
+    assert(pixels32[0] == 0x00FFFFFFu);
+    assert(pixels32[1] == 0x00FFFFFFu);
+    assert(pixels32[test_framebuffer.pitch / 4u] == 0x00FFFFFFu);
+    desktop_gfx_fill_rect(1, 0, 1, 1, 1);
+    desktop_gfx_present();
+    assert(pixels32[2] == 0x000000AAu && pixels32[3] == 0x000000AAu);
+    pixels32[0] = 0x00123456u;
+    desktop_gfx_present();
+    assert(pixels32[0] == 0x00123456u);
+
+    for (unsigned int i = 0; i < sizeof(test_framebuffer_memory); i++)
+        test_framebuffer_memory[i] = 0xCD;
+    test_framebuffer.pitch = 640u * 3u + 8u;
+    test_framebuffer.bpp = 24;
+    desktop_gfx_init();
+    desktop_gfx_fill_rect(0, 0, 1, 1, 1);
+    desktop_gfx_present();
+    assert(test_framebuffer_memory[0] == 0xAA);
+    assert(test_framebuffer_memory[1] == 0x00);
+    assert(test_framebuffer_memory[2] == 0x00);
+    assert(test_framebuffer_memory[640u * 3u] == 0xCD);
+}
+
 int main(void) {
+    test_desktop_framebuffer();
     ramfs_init();
     assert(ramfs_touch("hello.txt") == 0);
     assert(ramfs_touch("hello.txt") == -1); /* duplicate */

@@ -11,6 +11,7 @@
 #include <lib/png.h>
 #include <mm/heap.h>
 #include <shell/commands.h>
+#include "syscall.h"
 
 #define DESKTOP_TASKBAR_Y 180
 #define DESKTOP_WINDOW_COUNT 6
@@ -403,11 +404,13 @@ static void draw_window_content(int type, const DesktopWindow *window) {
         vga_draw_string_small(x + 22, y + 44, display_info, 0);
         vga_draw_string_small(x + 14, y + 62, "Theme", 1);
         draw_button(x + 20, y + 77, 100, 17, desktop_theme ? "Green" : "Classic blue");
+        vga_draw_string_small(x + 130, y + 62, "Resolution", 1);
+        draw_button(x + 130, y + 77, 102, 17, "Reboot");
         vga_draw_string_small(x + 14, y + 100, "Keyboard", 1);
         draw_button(x + 100, y + 96, 70, 17, keyboard_get_layout());
         vga_draw_string_small(x + 14, y + 119, "Wallpaper:", 8);
         vga_draw_string_small(x + 94, y + 119, wallpaper_message, 8);
-        vga_draw_string_small(x + 14, y + 130, "wallpaper /path/file.png", 8);
+        vga_draw_string_small(x + 14, y + 130, "Type resolution at boot", 8);
     } else if (type == DESKTOP_ABOUT) {
         vga_draw_string_small(x + 16, y + 34, "1024OS", 1);
         vga_draw_string_small(x + 16, y + 54, "CPU-rendered desktop", 0);
@@ -640,6 +643,8 @@ static void desktop_click(int x, int y, int *running) {
                 desktop_apply_theme();
             } else if (point_in_rect(relative_x, relative_y, 100, 96, 70, 17)) {
                 keyboard_set_layout(strcmp(keyboard_get_layout(), "us") == 0 ? "es" : "us");
+            } else if (point_in_rect(relative_x, relative_y, 130, 77, 102, 17)) {
+                sys_reboot();
             }
         }
         return;
@@ -924,6 +929,7 @@ int _start(void) {
     int drawn_pointer_x = pointer_x;
     int drawn_pointer_y = pointer_y;
     desktop_draw();
+    desktop_gfx_present();
     draw_pointer_at(drawn_pointer_x, drawn_pointer_y);
     while (running) {
         int redraw = 0;
@@ -985,6 +991,7 @@ int _start(void) {
         if (redraw) {
             draw_pointer_at(drawn_pointer_x, drawn_pointer_y);
             desktop_draw();
+            desktop_gfx_present();
             draw_pointer_at(pointer_x, pointer_y);
             drawn_pointer_x = pointer_x;
             drawn_pointer_y = pointer_y;

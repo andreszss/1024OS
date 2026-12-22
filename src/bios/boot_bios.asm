@@ -77,13 +77,6 @@ start:
     mov eax, [bx + 10]             ; kernel size in bytes
     mov [kernel_size], eax
 
-    mov si, msg_loading
-    call puts
-    mov eax, [kernel_size]
-    call put_dec
-    mov si, msg_bytes
-    call puts
-
     ; Load kernel to 0x10000 (segment 0x1000), 1 sector (2048B) at a time
     mov eax, [kernel_size]
     add eax, 2047
@@ -152,27 +145,6 @@ puts:
 .done:
     ret
 
-put_dec:
-    pusha
-    mov cx, 0
-    mov ebx, 10
-.div_loop:
-    xor edx, edx
-    div ebx
-    push dx
-    inc cx
-    test eax, eax
-    jnz .div_loop
-.print_loop:
-    pop ax
-    add al, '0'
-    mov ah, 0x0E
-    xor bh, bh
-    int 0x10
-    loop .print_loop
-    popa
-    ret
-
 read_sectors:
     mov ah, 0x42
     mov dl, [boot_drive]
@@ -235,7 +207,7 @@ boot_countdown:
     je .backspace
     cmp al, 32
     jb .read_char
-    cmp cx, 30
+    cmp cx, 14
     jae .read_char
     stosb
     inc cx
@@ -273,11 +245,30 @@ boot_countdown:
     mov di, cmd_reboot
     call strcmp_16
     je .do_reboot
+    mov si, cmd_buf
+    mov di, cmd_resolution
+    call strcmp_16
+    je .do_resolution
     mov si, msg_unknown
     call puts
     jmp .shell_prompt
 .do_help:
     mov si, msg_help
+    call puts
+    jmp .shell_prompt
+.do_resolution:
+    mov si, msg_resolutions
+    call puts
+.read_resolution:
+    xor ah, ah
+    int 0x16
+    cmp al, '0'
+    jb .read_resolution
+    cmp al, '5'
+    ja .read_resolution
+    sub al, '0'
+    mov [vbe_choice], al
+    mov si, msg_crlf
     call puts
     jmp .shell_prompt
 .do_reboot:
@@ -320,6 +311,20 @@ query_e820:
     ret
 
 setup_vbe:
+    movzx bx, byte [vbe_choice]
+    test bx, bx
+    jnz .requested_mode
+    mov bl, 5
+    sub bl, [vbe_fallback]
+    movzx bx, bl
+.requested_mode:
+    dec bx
+    shl bx, 2
+    mov ax, [resolution_table + bx]
+    mov [vbe_req_width], ax
+    mov ax, [resolution_table + bx + 2]
+    mov [vbe_req_height], ax
+.request_ready:
     mov byte [vbe_active], 0
     mov dword [0x7000], 0x32454256 ; "VBE2"
     xor ax, ax
@@ -382,9 +387,11 @@ setup_vbe:
     and ax, 0x0081
     cmp ax, 0x0081              ; supported + linear framebuffer
     jne .next_mode
-    cmp word [0x7212], 1920
+    mov ax, [0x7212]
+    cmp ax, [vbe_req_width]
     jne .next_mode
-    cmp word [0x7214], 1080
+    mov ax, [0x7214]
+    cmp ax, [vbe_req_height]
     jne .next_mode
     cmp byte [0x721B], 6        ; direct-color memory model
     jne .next_mode
@@ -478,6 +485,17 @@ setup_vbe:
     mov ax, 0x0003              ; restore a known text mode on failure
     int 0x10
 .done:
+    cmp byte [vbe_choice], 0
+    je .auto_fallback
+    mov byte [vbe_choice], 0
+    mov byte [vbe_fallback], 0
+    jmp setup_vbe
+.auto_fallback:
+    cmp byte [vbe_fallback], 4
+    jae .done_ret
+    inc byte [vbe_fallback]
+    jmp setup_vbe
+.done_ret:
     ret
 
 .next_mode:
@@ -614,6 +632,8 @@ pm_entry:
 ; Data
 ; ---------------------------------------------------------------------------
 boot_drive:  db 0
+vbe_choice: db 0
+vbe_fallback: db 0
 e820_count:  dw 0
 kernel_lba:  dd 0
 kernel_size: dd 0
@@ -623,6 +643,8 @@ vbe_mode:    dw 0
 vbe_pitch:   dw 0
 vbe_width:   dw 0
 vbe_height:  dw 0
+vbe_req_width: dw 0
+vbe_req_height: dw 0
 vbe_bpp:     db 0
 vbe_mask_base: dw 0
 vbe_address: dd 0
@@ -657,25 +679,27 @@ gdt_desc:
     dd gdt_start
 
 msg_banner:
-    db "1024OS/x86 BIOS bootstrap", 13, 10
+    db "1024OS BIOS", 13, 10
     db "Boot mode: BIOS", 13, 10, 0
 
-msg_loading:     db "Loading /1024... ", 0
-msg_bytes:       db " bytes", 13, 10, 0
-msg_err_disk:    db "Error: disk read failed", 13, 10, 0
-msg_err_nf:      db "Error: /1024 not found", 13, 10, 0
-msg_countdown:   db "Hit [Enter] to boot, or any other key for prompt.", 13, 10, "Booting in ", 0
+msg_err_disk:    db "Disk read error", 13, 10, 0
+msg_err_nf:      db "/1024 not found", 13, 10, 0
+msg_countdown:   db "Enter=boot; other key=prompt. In ", 0
 msg_dots:        db "... ", 0
 msg_crlf:        db 13, 10, 0
 msg_bs:          db 8, ' ', 8, 0
-msg_shell_intro: db 13, 10, "Type 'help' for commands, 'boot' to start.", 13, 10, 0
+msg_shell_intro: db 13, 10, "Type help", 13, 10, 0
 msg_ok:          db "OK ", 0
-msg_help:        db "Commands: boot, help, reboot", 13, 10, 0
-msg_unknown:     db "Unknown command", 13, 10, 0
+msg_help:        db "boot, resolution, help, reboot", 13, 10, 0
+msg_unknown:     db "?", 13, 10, 0
 cmd_boot:        db "boot", 0
 cmd_help:        db "help", 0
 cmd_qmark:       db "?", 0
 cmd_reboot:      db "reboot", 0
-cmd_buf:         times 32 db 0
+cmd_resolution:  db "resolution", 0
+cmd_buf:         times 16 db 0
+msg_resolutions: db "1:640x480 2:800x600 3:1024x768 4:1280x720 5:1920x1080 0:auto", 13, 10, 0
+resolution_table:
+    dw 640, 480, 800, 600, 1024, 768, 1280, 720, 1920, 1080
 
 times 2048 - ($ - $$) db 0

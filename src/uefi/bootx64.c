@@ -101,6 +101,9 @@ static const EFI_GUID g_file_info_guid = {
 static const EFI_GUID g_gop_guid = {
     0x9042A9DEu, 0x23DCu, 0x4A38u, {0x96u, 0xFBu, 0x7Au, 0xDEu, 0xD0u, 0x80u, 0x51u, 0x6Au}};
 
+static UINT32 g_requested_width;
+static UINT32 g_requested_height;
+
 static inline void outb(UINT16 port, UINT8 val) {
     asm volatile("outb %0, %1" : : "a"(val), "Nd"(port));
 }
@@ -169,11 +172,61 @@ typedef struct {
     CHAR16 UnicodeChar;
 } UefiInputKey;
 
+static void uefi_select_resolution(EFI_SYSTEM_TABLE *st, EFI_BOOT_SERVICES *bs,
+                                   UefiInputKey *key);
+
 typedef struct UefiTextIn {
     void *Reset;
     EFI_STATUS(__attribute__((ms_abi)) * ReadKeyStroke)(struct UefiTextIn *This, UefiInputKey *Key);
     void *WaitForKey;
 } UefiTextIn;
+
+static void uefi_select_resolution(EFI_SYSTEM_TABLE *st, EFI_BOOT_SERVICES *bs,
+                                   UefiInputKey *key) {
+    UefiTextIn *con_in = st ? (UefiTextIn *)st->ConIn : NULL;
+    if (!con_in || !con_in->ReadKeyStroke) return;
+    con_puts(st, u"Select resolution: 1=640x480 2=800x600 3=1024x768 4=1280x720 5=1920x1080 0=auto\r\n");
+    for (;;) {
+        while (con_in->ReadKeyStroke(con_in, key) != EFI_SUCCESS) {
+            if (bs && bs->Stall) bs->Stall(10000);
+        }
+        switch (key->UnicodeChar) {
+            case u'0':
+                g_requested_width = g_requested_height = 0;
+                con_puts(st, u"Using automatic resolution\r\n");
+                return;
+            case u'1':
+                g_requested_width = 640;
+                g_requested_height = 480;
+                break;
+            case u'2':
+                g_requested_width = 800;
+                g_requested_height = 600;
+                break;
+            case u'3':
+                g_requested_width = 1024;
+                g_requested_height = 768;
+                break;
+            case u'4':
+                g_requested_width = 1280;
+                g_requested_height = 720;
+                break;
+            case u'5':
+                g_requested_width = 1920;
+                g_requested_height = 1080;
+                break;
+            default:
+                con_puts(st, u"Choose 0-5: ");
+                continue;
+        }
+        con_puts(st, u"Requested ");
+        con_put_dec(st, g_requested_width);
+        con_puts(st, u"x");
+        con_put_dec(st, g_requested_height);
+        con_puts(st, u"; unavailable modes use automatic resolution\r\n");
+        return;
+    }
+}
 
 static void uefi_boot_countdown(EFI_SYSTEM_TABLE *st, EFI_BOOT_SERVICES *bs) {
     UefiTextIn *con_in = st ? (UefiTextIn *)st->ConIn : NULL;
@@ -218,8 +271,12 @@ static void uefi_boot_countdown(EFI_SYSTEM_TABLE *st, EFI_BOOT_SERVICES *bs) {
                     }
                     if (len == 0) continue;
                     if (uefi_streq(cmd, u"boot")) return;
+                    if (uefi_streq(cmd, u"resolution")) {
+                        uefi_select_resolution(st, bs, &key);
+                        continue;
+                    }
                     if (uefi_streq(cmd, u"help") || uefi_streq(cmd, u"?")) {
-                        con_puts(st, u"Commands: boot, help, reboot\r\n");
+                        con_puts(st, u"Commands: boot, resolution, help, reboot\r\n");
                     } else if (uefi_streq(cmd, u"reboot")) {
                         outb(0x64, 0xFE);
                         for (;;) asm volatile("hlt");
@@ -265,7 +322,8 @@ static void mask_to_pos_size(UINT32 mask, UINT8 *pos, UINT8 *size) {
     *size = s;
 }
 
-static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
+static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi, UINT32 requested_width,
+                     UINT32 requested_height) {
     EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
     EFI_STATUS status = bs->LocateProtocol(&g_gop_guid, NULL, (void **)&gop);
     if (EFI_ERROR(status) || !gop || !gop->Mode || !gop->Mode->Info) {
@@ -277,15 +335,7 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
     UINT32 chosen_mode = gop->Mode->Mode;
     UINT32 best_score = 0;
     int found = 0;
-    if (info->PixelFormat <= PixelBitMask && info->HorizontalResolution >= 640u &&
-        info->VerticalResolution >= 480u && info->HorizontalResolution <= 1920u &&
-        info->VerticalResolution <= 1080u &&
-        info->PixelsPerScanLine >= info->HorizontalResolution &&
-        info->PixelsPerScanLine <= info->HorizontalResolution + 1024u) {
-        best_score = info->HorizontalResolution * info->VerticalResolution;
-        found = 1;
-    }
-
+    int selected_found = 0;
     for (UINT32 m = 0; m < gop->Mode->MaxMode; m++) {
         EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = NULL;
         UINTN mi_size = 0;
@@ -299,21 +349,32 @@ static int setup_gop(EFI_BOOT_SERVICES *bs, MultibootInfo *mbi) {
             continue;
         }
 
-        UINT32 score = mi->HorizontalResolution * mi->VerticalResolution;
-        if (mi->HorizontalResolution == 1920u && mi->VerticalResolution == 1080u)
-            score += 1u;
-        if (score > best_score) {
-            best_score = score;
+        if (requested_width && mi->HorizontalResolution == requested_width &&
+            mi->VerticalResolution == requested_height) {
             chosen_mode = m;
-            found = 1;
+            selected_found = 1;
+        } else if (!requested_width && !selected_found) {
+            UINT32 score = mi->HorizontalResolution * mi->VerticalResolution;
+            if (mi->HorizontalResolution == 1920u && mi->VerticalResolution == 1080u)
+                score += 1u;
+            if (score > best_score) {
+                best_score = score;
+                chosen_mode = m;
+                found = 1;
+            }
         }
         bs->FreePool(mi);
+    }
+    if (selected_found) found = 1;
+    if (!found && requested_width) {
+        return setup_gop(bs, mbi, 0, 0);
     }
     if (found && chosen_mode != gop->Mode->Mode) {
         status = gop->SetMode(gop, chosen_mode);
         info = gop->Mode->Info;
         if (EFI_ERROR(status)) {
             serial_puts("[uefi] GOP mode switch failed; keeping current mode\n");
+            if (requested_width) return setup_gop(bs, mbi, 0, 0);
         }
     }
 
@@ -619,7 +680,7 @@ __attribute__((section(".text.efi_main"))) EFI_STATUS EFIAPI efi_main(EFI_HANDLE
     mem_copy((void *)(UINTN)tramp_addr, uefi_trampoline_start, tramp_size);
 
     /* Setup GOP linear framebuffer */
-    setup_gop(bs, mbi);
+    setup_gop(bs, mbi, g_requested_width, g_requested_height);
 
     /* Allocate UEFI memory map buffer */
     UINTN mmap_buf_size = 16384u;

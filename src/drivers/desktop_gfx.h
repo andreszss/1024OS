@@ -5,6 +5,7 @@
 #define DESKTOP_GFX_HEIGHT 200u
 
 void desktop_gfx_init(void);
+void desktop_gfx_present(void);
 void desktop_gfx_fill_rect(int x, int y, int width, int height, unsigned char color);
 void desktop_gfx_xor_pixel(int x, int y, unsigned char color);
 void desktop_gfx_set_palette_entry(unsigned char index, unsigned char red, unsigned char green,

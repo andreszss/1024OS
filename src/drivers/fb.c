@@ -178,9 +178,24 @@ static unsigned int vga_color_to_pixel(unsigned char idx) {
            pack_channel(b, fb_blue_size, fb_blue_pos);
 }
 
+static int valid_channel_layout(unsigned int bpp, unsigned char red_pos, unsigned char red_size,
+                                unsigned char green_pos, unsigned char green_size,
+                                unsigned char blue_pos, unsigned char blue_size) {
+    if (!red_size || red_size > 8u || !green_size || green_size > 8u || !blue_size ||
+        blue_size > 8u || red_pos + red_size > bpp || green_pos + green_size > bpp ||
+        blue_pos + blue_size > bpp) {
+        return 0;
+    }
+
+    unsigned int red_mask = ((1u << red_size) - 1u) << red_pos;
+    unsigned int green_mask = ((1u << green_size) - 1u) << green_pos;
+    unsigned int blue_mask = ((1u << blue_size) - 1u) << blue_pos;
+    return !(red_mask & green_mask) && !(red_mask & blue_mask) && !(green_mask & blue_mask);
+}
+
 static void write_pixel(unsigned int px, unsigned int py, unsigned int color) {
     if (px >= fb_width || py >= fb_height) return;
-    unsigned char *dst = fb_base + py * fb_pitch + px * fb_bytes_pp;
+    volatile unsigned char *dst = fb_base + py * fb_pitch + px * fb_bytes_pp;
     if (fb_bytes_pp == 4) {
         *(volatile unsigned int *)dst = color;
     } else if (fb_bytes_pp == 3) {
@@ -191,7 +206,7 @@ static void write_pixel(unsigned int px, unsigned int py, unsigned int color) {
 }
 
 static unsigned int read_pixel(unsigned int px, unsigned int py) {
-    unsigned char *src = fb_base + py * fb_pitch + px * fb_bytes_pp;
+    volatile unsigned char *src = fb_base + py * fb_pitch + px * fb_bytes_pp;
     if (fb_bytes_pp == 4) return *(volatile unsigned int *)src;
     return (unsigned int)src[0] | ((unsigned int)src[1] << 8) | ((unsigned int)src[2] << 16);
 }
@@ -294,7 +309,7 @@ static void draw_glyph(int cell_x, int cell_y, unsigned char ch, unsigned char a
         for (unsigned int sy = 0; sy < scale_y; sy++) {
             unsigned int py = base_y + row * scale_y + sy;
             if (py >= fb_height) continue;
-            unsigned char *line = fb_base + py * fb_pitch + base_x * fb_bytes_pp;
+            volatile unsigned char *line = fb_base + py * fb_pitch + base_x * fb_bytes_pp;
             for (unsigned int col = 0; col < 8u; col++) {
                 unsigned int color = (bits & (0x80u >> col)) ? fg : bg;
                 for (unsigned int sx = 0; sx < scale_x; sx++) {
@@ -346,11 +361,11 @@ void fb_init(const FramebufferInfo *info) {
     if (info->width > 0xFFFFFFFFu / bytes_pp ||
         info->pitch < info->width * bytes_pp) return;
     if (info->pitch - info->width * bytes_pp > 4096u) return;
-    unsigned int red_size = info->red_size ? info->red_size : 8u;
-    unsigned int green_size = info->green_size ? info->green_size : 8u;
-    unsigned int blue_size = info->blue_size ? info->blue_size : 8u;
-    if (info->red_pos + red_size > 32u || info->green_pos + green_size > 32u ||
-        info->blue_pos + blue_size > 32u) return;
+    unsigned char red_size = info->red_size ? info->red_size : 8u;
+    unsigned char green_size = info->green_size ? info->green_size : 8u;
+    unsigned char blue_size = info->blue_size ? info->blue_size : 8u;
+    if (!valid_channel_layout(info->bpp, info->red_pos, red_size, info->green_pos, green_size,
+                              info->blue_pos, blue_size)) return;
 
     unsigned long long size = (unsigned long long)info->pitch * (unsigned long long)info->height;
     if (info->addr >= FB_MAX_PHYS || size == 0 || size > FB_MAX_BYTES ||
@@ -451,7 +466,7 @@ void fb_clear(unsigned char attr) {
 
     unsigned int bg = vga_color_to_pixel((attr >> 4) & 0x0Fu);
     for (unsigned int y = 0; y < fb_height; y++) {
-        unsigned char *line = fb_base + y * fb_pitch;
+        volatile unsigned char *line = fb_base + y * fb_pitch;
         for (unsigned int x = 0; x < fb_width; x++) {
             if (fb_bytes_pp == 4) {
                 *(volatile unsigned int *)line = bg;
