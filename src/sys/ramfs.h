@@ -11,6 +11,8 @@ int ramfs_touch(const char *name);
 int ramfs_mkdir(const char *name);
 int ramfs_write(const char *name, const char *data);
 int ramfs_read(const char *name);
+int ramfs_read_file(const char *name, char *buffer, unsigned int capacity,
+                    unsigned int *size);
 int ramfs_rm(const char *name);
 void ramfs_ls(void);
 int ramfs_ls_directory(const char *path);

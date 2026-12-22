@@ -55,6 +55,14 @@ int main(void) {
     assert(ramfs_visit_directory("docs", check_nested_entry, &nested) == 0);
     assert(nested.found_directory);
     assert(ramfs_write("docs/nested/note.txt", "nested data") == 0);
+    char file_contents[32];
+    unsigned int file_size = 0;
+    assert(ramfs_read_file("docs/nested/note.txt", file_contents,
+                           sizeof(file_contents), &file_size) == 0);
+    assert(file_size == 11);
+    assert(strcmp(file_contents, "nested data") == 0);
+    assert(ramfs_read_file("docs/nested/note.txt", file_contents, 4,
+                           &file_size) == -1);
     assert(ramfs_visit_directory("docs/nested/", check_nested_entry, &nested) == 0);
     assert(nested.found_file);
     assert(ramfs_rm("docs") == -1);

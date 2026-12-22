@@ -111,6 +111,14 @@ void vga_xor_pixel(int x, int y, unsigned char mask) {
     vga_fb[y * VGA_WIDTH + x] ^= mask;
 }
 
+void vga_set_palette_entry(unsigned char index, unsigned char red,
+                           unsigned char green, unsigned char blue) {
+    outb(0x3C8, index);
+    outb(0x3C9, red >> 2);
+    outb(0x3C9, green >> 2);
+    outb(0x3C9, blue >> 2);
+}
+
 void vga_fill_rect(int x, int y, int w, int h, unsigned char color) {
     for (int dy = 0; dy < h; dy++) {
         for (int dx = 0; dx < w; dx++) {
