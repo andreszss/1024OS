@@ -152,6 +152,11 @@ static const unsigned char font_8x8[95][8] = {
     { 0x76, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }  /* 0x7E '~' */
 };
 
+unsigned char fb_font_row(unsigned char character, unsigned char row) {
+    if (row >= 8 || character < 0x20 || character > 0x7E) return 0;
+    return font_8x8[character - 0x20][row];
+}
+
 static unsigned int pack_channel(unsigned int val, unsigned char size, unsigned char pos) {
     if (size == 0) return 0;
     if (size < 8) {

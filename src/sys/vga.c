@@ -1,6 +1,7 @@
 #include <sys/vga.h>
 #include <sys/cpu.h>
 #include <sys/functions.h>
+#include <sys/fb.h>
 
 static unsigned char *const vga_fb = (unsigned char *)0xA0000;
 static unsigned char saved_font[8192];
@@ -155,10 +156,9 @@ void vga_draw_string(int x, int y, const char *str, unsigned char fg) {
 }
 
 void vga_draw_char_small(int x, int y, char c, unsigned char fg) {
-    if (!font_saved) return;
-    const unsigned char *glyph = &saved_font[(unsigned char)c * 32];
+    unsigned char character = (unsigned char)c;
     for (int row = 0; row < 8; row++) {
-        unsigned char bits = glyph[row * 2] | glyph[row * 2 + 1];
+        unsigned char bits = fb_font_row(character, (unsigned char)row);
         for (int col = 0; col < 8; col++) {
             if (bits & (0x80 >> col)) {
                 vga_put_pixel(x + col, y + row, fg);

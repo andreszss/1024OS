@@ -776,7 +776,7 @@ static int desktop_handle_key(unsigned char scancode, int extended,
     return redraw;
 }
 
-void desktop_test(void) {
+void desktop_run(void) {
     for (int i = 0; i < DESKTOP_WINDOW_COUNT; i++) {
         windows[i].open = 0;
         windows[i].minimized = 0;

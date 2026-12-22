@@ -32,5 +32,6 @@ void fb_gfx_xor_rect(int x, int y, int width, int height,
 void fb_gfx_set_palette_entry(unsigned char index, unsigned char red,
                               unsigned char green, unsigned char blue);
 void fb_gfx_draw_string(int x, int y, const char *text, unsigned char color);
+unsigned char fb_font_row(unsigned char character, unsigned char row);
 
 #endif
