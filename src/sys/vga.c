@@ -84,12 +84,20 @@ static void vga_write_regs(const unsigned char *regs) {
 }
 
 void vga_enter_mode13h(void) {
+    if (fb_is_active()) {
+        fb_gfx_clear(0);
+        return;
+    }
     vga_save_font();
     vga_write_regs(mode13h_regs);
     vga_clear(0);
 }
 
 void vga_exit_to_text(void) {
+    if (fb_is_active()) {
+        clear_screen();
+        return;
+    }
     vga_write_regs(mode03h_regs);
     vga_restore_font();
     vga_write_regs(mode03h_regs);
@@ -97,6 +105,10 @@ void vga_exit_to_text(void) {
 }
 
 void vga_clear(unsigned char color) {
+    if (fb_is_active()) {
+        fb_gfx_clear(color);
+        return;
+    }
     for (unsigned int i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++) {
         vga_fb[i] = color;
     }
@@ -104,16 +116,28 @@ void vga_clear(unsigned char color) {
 
 void vga_put_pixel(int x, int y, unsigned char color) {
     if (x < 0 || x >= VGA_WIDTH || y < 0 || y >= VGA_HEIGHT) return;
+    if (fb_is_active()) {
+        fb_gfx_fill_rect(x, y, 1, 1, color);
+        return;
+    }
     vga_fb[y * VGA_WIDTH + x] = color;
 }
 
 void vga_xor_pixel(int x, int y, unsigned char mask) {
     if (x < 0 || x >= VGA_WIDTH || y < 0 || y >= VGA_HEIGHT) return;
+    if (fb_is_active()) {
+        fb_gfx_xor_rect(x, y, 1, 1, mask);
+        return;
+    }
     vga_fb[y * VGA_WIDTH + x] ^= mask;
 }
 
 void vga_set_palette_entry(unsigned char index, unsigned char red,
                            unsigned char green, unsigned char blue) {
+    if (fb_is_active()) {
+        fb_gfx_set_palette_entry(index, red, green, blue);
+        return;
+    }
     outb(0x3C8, index);
     outb(0x3C9, red >> 2);
     outb(0x3C9, green >> 2);
@@ -121,6 +145,10 @@ void vga_set_palette_entry(unsigned char index, unsigned char red,
 }
 
 void vga_fill_rect(int x, int y, int w, int h, unsigned char color) {
+    if (fb_is_active()) {
+        fb_gfx_fill_rect(x, y, w, h, color);
+        return;
+    }
     for (int dy = 0; dy < h; dy++) {
         for (int dx = 0; dx < w; dx++) {
             vga_put_pixel(x + dx, y + dy, color);
@@ -129,6 +157,19 @@ void vga_fill_rect(int x, int y, int w, int h, unsigned char color) {
 }
 
 void vga_draw_char(int x, int y, char c, unsigned char fg) {
+    if (fb_is_active()) {
+        unsigned char character = (unsigned char)c;
+        for (int row = 0; row < 8; row++) {
+            unsigned char bits = fb_font_row(character, (unsigned char)row);
+            for (int col = 0; col < 8; col++) {
+                if (bits & (0x80 >> col)) {
+                    vga_put_pixel(x + col, y + row * 2, fg);
+                    vga_put_pixel(x + col, y + row * 2 + 1, fg);
+                }
+            }
+        }
+        return;
+    }
     if (!font_saved) return;
     const unsigned char *glyph = &saved_font[(unsigned char)c * 32];
     for (int row = 0; row < 16; row++) {

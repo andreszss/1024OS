@@ -426,17 +426,18 @@ static void draw_desktop_icon(int y, int type, const char *label) {
 }
 
 static void draw_start_menu(void) {
-    vga_fill_rect(2, 91, 100, 88, 0);
-    vga_fill_rect(3, 92, 96, 84, 7);
-    vga_fill_rect(3, 92, 15, 84, 1);
-    vga_draw_string_small(5, 99, "OS", 15);
-    vga_fill_rect(21, 96, 74, 1, 8);
-    vga_draw_string_small(25, 99, "Programs", 0);
-    vga_draw_string_small(25, 111, "Files", 0);
-    vga_draw_string_small(25, 123, "Notepad", 0);
-    vga_draw_string_small(25, 135, "Control", 0);
-    vga_draw_string_small(25, 147, "About", 0);
-    vga_draw_string_small(25, 159, "Shell", 0);
+    vga_fill_rect(2, 79, 100, 100, 0);
+    vga_fill_rect(3, 80, 96, 96, 7);
+    vga_fill_rect(3, 80, 15, 96, 1);
+    vga_draw_string_small(5, 87, "OS", 15);
+    vga_fill_rect(21, 84, 74, 1, 8);
+    vga_draw_string_small(25, 87, "Programs", 0);
+    vga_draw_string_small(25, 99, "Files", 0);
+    vga_draw_string_small(25, 111, "Notepad", 0);
+    vga_draw_string_small(25, 123, "Control", 0);
+    vga_draw_string_small(25, 135, "About", 0);
+    vga_draw_string_small(25, 147, "Shell", 0);
+    vga_draw_string_small(25, 159, "Exit", 0);
 }
 
 static void draw_taskbar(void) {
@@ -514,7 +515,7 @@ static int window_at(int x, int y) {
     return -1;
 }
 
-static void desktop_click(int x, int y) {
+static void desktop_click(int x, int y, int *running) {
     if (y >= DESKTOP_TASKBAR_Y) {
         if (x < 40) {
             start_menu_open = !start_menu_open;
@@ -533,15 +534,18 @@ static void desktop_click(int x, int y) {
         return;
     }
 
-    if (start_menu_open && point_in_rect(x, y, 21, 96, 75, 72)) {
-        int item = (y - 96) / 12;
+    if (start_menu_open && point_in_rect(x, y, 21, 84, 75, 84)) {
+        int item = (y - 84) / 12;
         if (item == 0) window_open(DESKTOP_PROGRAM_MANAGER);
         else if (item == 1) window_open(DESKTOP_FILE_MANAGER);
         else if (item == 2) window_open(DESKTOP_NOTEPAD);
         else if (item == 3) window_open(DESKTOP_CONTROL_PANEL);
         else if (item == 4) window_open(DESKTOP_ABOUT);
         else if (item == 5) window_open(DESKTOP_SHELL);
-        else start_menu_open = 0;
+        else if (item == 6) {
+            start_menu_open = 0;
+            *running = 0;
+        } else start_menu_open = 0;
         return;
     }
 
@@ -657,10 +661,7 @@ static int desktop_handle_key(unsigned char scancode, int extended,
         shift_pressed = 1;
     } else if (scancode == 0xAA || scancode == 0xB6) {
         shift_pressed = 0;
-    } else if (scancode == 0x01 ||
-               (!extended && scancode == 0x10 &&
-                active_window != DESKTOP_NOTEPAD &&
-                active_window != DESKTOP_SHELL)) {
+    } else if (scancode == 0x01) {
         *running = 0;
     } else if (scancode == 0x0F) {
         int previous_active = active_window;
@@ -692,7 +693,7 @@ static int desktop_handle_key(unsigned char scancode, int extended,
             }
             redraw = 1;
         } else {
-            desktop_click(pointer_x, pointer_y);
+            desktop_click(pointer_x, pointer_y, running);
             redraw = 1;
         }
     } else if (!extended && active_window == DESKTOP_NOTEPAD &&
@@ -811,7 +812,7 @@ void desktop_run(void) {
         pointer_y = mouse_y;
 
         if ((buttons & 1) && !(previous_buttons & 1)) {
-            desktop_click(pointer_x, pointer_y);
+            desktop_click(pointer_x, pointer_y, &running);
             redraw = 1;
         } else if ((buttons & 1) && dragging_window >= 0) {
             DesktopWindow *window = &windows[dragging_window];

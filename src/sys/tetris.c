@@ -208,11 +208,6 @@ static void hard_drop_piece(void) {
 }
 
 int tetris_run(void) {
-    if (fb_is_active()) {
-        print("tetris: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
-        return 1;
-    }
-
     for (int y = 0; y < TETRIS_HEIGHT; y++) {
         for (int x = 0; x < TETRIS_WIDTH; x++) board[y][x] = 0;
     }

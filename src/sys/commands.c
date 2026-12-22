@@ -1048,10 +1048,6 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "vgaui") == 0) {
-        if (fb_is_active()) {
-            print("vgaui: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
-            return 1;
-        }
         vga_enter_mode13h();
         vga_clear(1);
         vga_fill_rect(20, 20, 280, 160, 7);
@@ -1089,10 +1085,6 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "vgademo") == 0) {
-        if (fb_is_active()) {
-            print("vgademo: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
-            return 1;
-        }
         vga_enter_mode13h();
         for (int y = 0; y < VGA_HEIGHT; y++) {
             for (int x = 0; x < VGA_WIDTH; x++) {
@@ -1111,10 +1103,6 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "vgatest") == 0) {
-        if (fb_is_active()) {
-            print("vgatest: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
-            return 1;
-        }
         vga_enter_mode13h();
         vga_clear(1); /* blue */
         vga_fill_rect(40, 30, 240, 140, 15); /* white box */
