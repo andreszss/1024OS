@@ -34,7 +34,7 @@ static int fb_cursor_y = -1;
 static FbCell fb_cells[FB_ROWS][FB_COLS];
 
 /* Standard 16-color VGA palette (0xRRGGBB) */
-static const unsigned int vga_palette[16] = {
+static unsigned int vga_palette[16] = {
     0x000000u, /* 0: black */
     0x0000AAu, /* 1: blue */
     0x00AA00u, /* 2: green */
@@ -182,6 +182,97 @@ static void write_pixel(unsigned int px, unsigned int py, unsigned int color) {
         dst[0] = (unsigned char)(color & 0xFFu);
         dst[1] = (unsigned char)((color >> 8) & 0xFFu);
         dst[2] = (unsigned char)((color >> 16) & 0xFFu);
+    }
+}
+
+static unsigned int read_pixel(unsigned int px, unsigned int py) {
+    unsigned char *src = fb_base + py * fb_pitch + px * fb_bytes_pp;
+    if (fb_bytes_pp == 4) return *(volatile unsigned int *)src;
+    return (unsigned int)src[0] |
+           ((unsigned int)src[1] << 8) |
+           ((unsigned int)src[2] << 16);
+}
+
+void fb_gfx_clear(unsigned char color) {
+    fb_gfx_fill_rect(0, 0, (int)fb_width, (int)fb_height, color);
+}
+
+void fb_gfx_fill_rect(int x, int y, int width, int height,
+                      unsigned char color) {
+    if (!fb_active || width <= 0 || height <= 0) return;
+    int right = x + width;
+    int bottom = y + height;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (right > (int)fb_width) right = (int)fb_width;
+    if (bottom > (int)fb_height) bottom = (int)fb_height;
+    if (x >= right || y >= bottom) return;
+
+    unsigned int pixel = vga_color_to_pixel(color);
+    for (int py = y; py < bottom; py++) {
+        for (int px = x; px < right; px++) {
+            write_pixel((unsigned int)px, (unsigned int)py, pixel);
+        }
+    }
+}
+
+void fb_gfx_xor_rect(int x, int y, int width, int height,
+                     unsigned char color) {
+    if (!fb_active || width <= 0 || height <= 0) return;
+    int right = x + width;
+    int bottom = y + height;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (right > (int)fb_width) right = (int)fb_width;
+    if (bottom > (int)fb_height) bottom = (int)fb_height;
+    if (x >= right || y >= bottom) return;
+
+    unsigned int mask = vga_color_to_pixel(color);
+    for (int py = y; py < bottom; py++) {
+        for (int px = x; px < right; px++) {
+            unsigned int old = read_pixel((unsigned int)px,
+                                          (unsigned int)py);
+            write_pixel((unsigned int)px, (unsigned int)py, old ^ mask);
+        }
+    }
+}
+
+void fb_gfx_set_palette_entry(unsigned char index, unsigned char red,
+                              unsigned char green, unsigned char blue) {
+    if (index >= 16) return;
+    vga_palette[index] = ((unsigned int)red << 16) |
+                         ((unsigned int)green << 8) | blue;
+}
+
+void fb_gfx_draw_string(int x, int y, const char *text,
+                        unsigned char color) {
+    if (!fb_active || !text) return;
+    int origin_x = x;
+    unsigned int pixel = vga_color_to_pixel(color);
+    while (*text) {
+        unsigned char character = (unsigned char)*text++;
+        if (character == '\n') {
+            x = origin_x;
+            y += 16;
+            continue;
+        }
+        if (character < 0x20 || character > 0x7E) character = ' ';
+        const unsigned char *glyph = font_8x8[character - 0x20];
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                if (glyph[row] & (0x80u >> col)) {
+                    int px = x + col;
+                    int py = y + row * 2;
+                    if (px >= 0 && px < (int)fb_width &&
+                        py >= 0 && py + 1 < (int)fb_height) {
+                        write_pixel((unsigned int)px, (unsigned int)py, pixel);
+                        write_pixel((unsigned int)px, (unsigned int)(py + 1),
+                                    pixel);
+                    }
+                }
+            }
+        }
+        x += 8;
     }
 }
 

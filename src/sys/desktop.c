@@ -1,5 +1,6 @@
 #include <sys/desktop.h>
 #include <sys/vga.h>
+#include <sys/fb.h>
 #include <sys/mouse.h>
 #include <sys/keyboard.h>
 #include <sys/interrupts.h>
@@ -63,6 +64,66 @@ static const char *taskbar_titles[DESKTOP_WINDOW_COUNT] = {
     "PRG", "FIL", "NOT", "SYS", "INF", "SH"
 };
 
+static int desktop_map_x(int x) {
+    unsigned int width;
+    fb_get_info(&width, 0, 0);
+    return x * (int)width / VGA_WIDTH;
+}
+
+static int desktop_map_y(int y) {
+    unsigned int height;
+    fb_get_info(0, &height, 0);
+    return y * (int)height / VGA_HEIGHT;
+}
+
+static void desktop_fill_rect(int x, int y, int width, int height,
+                              unsigned char color) {
+    if (!fb_is_active()) {
+        vga_fill_rect(x, y, width, height, color);
+        return;
+    }
+    int left = desktop_map_x(x);
+    int top = desktop_map_y(y);
+    int right = desktop_map_x(x + width);
+    int bottom = desktop_map_y(y + height);
+    fb_gfx_fill_rect(left, top, right - left, bottom - top, color);
+}
+
+static void desktop_xor_pixel(int x, int y, unsigned char color) {
+    if (!fb_is_active()) {
+        vga_xor_pixel(x, y, color);
+        return;
+    }
+    int left = desktop_map_x(x);
+    int top = desktop_map_y(y);
+    fb_gfx_xor_rect(left, top,
+                    desktop_map_x(x + 1) - left,
+                    desktop_map_y(y + 1) - top, color);
+}
+
+static void desktop_set_palette_entry(unsigned char index, unsigned char red,
+                                      unsigned char green, unsigned char blue) {
+    if (fb_is_active()) {
+        fb_gfx_set_palette_entry(index, red, green, blue);
+    } else {
+        vga_set_palette_entry(index, red, green, blue);
+    }
+}
+
+static void desktop_draw_string_small(int x, int y, const char *text,
+                                      unsigned char color) {
+    if (fb_is_active()) {
+        fb_gfx_draw_string(desktop_map_x(x), desktop_map_y(y), text, color);
+    } else {
+        vga_draw_string_small(x, y, text, color);
+    }
+}
+
+#define vga_fill_rect desktop_fill_rect
+#define vga_xor_pixel desktop_xor_pixel
+#define vga_set_palette_entry desktop_set_palette_entry
+#define vga_draw_string_small desktop_draw_string_small
+
 static void desktop_apply_theme(void) {
     if (desktop_theme) {
         vga_set_palette_entry(1, 0, 72, 0);
@@ -73,6 +134,12 @@ static void desktop_apply_theme(void) {
         vga_set_palette_entry(3, 0, 112, 128);
         vga_set_palette_entry(8, 80, 80, 80);
     }
+}
+
+static void desktop_restore_palette(void) {
+    desktop_set_palette_entry(1, 0, 0, 170);
+    desktop_set_palette_entry(3, 0, 170, 170);
+    desktop_set_palette_entry(8, 85, 85, 85);
 }
 
 static int point_in_rect(int x, int y, int rx, int ry, int width, int height) {
@@ -280,7 +347,10 @@ static void draw_window_content(int type, const DesktopWindow *window) {
         vga_draw_string_small(x + 14, y + 124, notepad_status, 1);
     } else if (type == DESKTOP_CONTROL_PANEL) {
         vga_draw_string_small(x + 14, y + 27, "Display", 1);
-        vga_draw_string_small(x + 22, y + 44, "320x200 / 8 bpp (Mode 13h)", 0);
+        vga_draw_string_small(x + 22, y + 44,
+                              fb_is_active() ? "Linear framebuffer active"
+                                             : "320x200 / 8 bpp (Mode 13h)",
+                              0);
         vga_draw_string_small(x + 14, y + 62, "Theme", 1);
         draw_button(x + 20, y + 77, 100, 17,
                     desktop_theme ? "Green" : "Classic blue");
@@ -723,7 +793,7 @@ void desktop_test(void) {
     shell_output[0] = '\0';
     desktop_append_shell_output("1024OS desktop shell. Type help.\n");
 
-    vga_enter_mode13h();
+    if (!fb_is_active()) vga_enter_mode13h();
     desktop_apply_theme();
     int running = 1;
     int extended_scancode = 0;
@@ -803,5 +873,7 @@ void desktop_test(void) {
         if (running) pit_sleep_ms(10);
     }
 
-    vga_exit_to_text();
+    desktop_restore_palette();
+    if (fb_is_active()) clear_screen();
+    else vga_exit_to_text();
 }

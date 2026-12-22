@@ -1085,10 +1085,6 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "desktop-test") == 0) {
-        if (fb_is_active()) {
-            print("desktop-test: modo VGA legacy no disponible en UEFI (GOP activo).\n", 0x0E);
-            return 1;
-        }
         desktop_test();
         return 0;
     }
@@ -1380,7 +1376,7 @@ int parse_and_execute_single(char *cmd_buf) {
             unsigned char fb_bpp = 0;
             char num[12];
             fb_get_info(&fb_w, &fb_h, &fb_bpp);
-            print("Pantalla:      UEFI GOP ", 0x0F);
+            print("Pantalla:      Framebuffer ", 0x0F);
             itoa((int)fb_w, num); print(num, 0x0F); print("x", 0x0F);
             itoa((int)fb_h, num); print(num, 0x0F); print("x", 0x0F);
             itoa((int)fb_bpp, num); print(num, 0x0F); print("\n", 0x0F);

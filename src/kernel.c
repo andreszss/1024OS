@@ -102,11 +102,11 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
         unsigned char fb_bpp = 0;
         char num[12];
         fb_get_info(&fb_w, &fb_h, &fb_bpp);
-        print("boot: UEFI GOP ", 0x0F);
+        print("boot: framebuffer ", 0x0F);
         itoa((int)fb_w, num); print(num, 0x0F); print("x", 0x0F);
         itoa((int)fb_h, num); print(num, 0x0F); print("x", 0x0F);
         itoa((int)fb_bpp, num); print(num, 0x0F); print("\n", 0x0F);
-        klog_write("[boot] UEFI GOP framebuffer active\n");
+        klog_write("[boot] linear framebuffer active\n");
     }
     print("init: iniciando\n", 0x0F);
     print("init: pantalla limpiada\n", 0x0F);

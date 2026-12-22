@@ -88,6 +88,8 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
 
 En Windows, `make` genera solo una ISO BIOS, tanto en hosts de 32 como de 64
 bits. Linux genera una ISO híbrida BIOS + UEFI.
+El kernel solicita VBE 640x480x32 para BIOS y usa el framebuffer si el cargador
+y el adaptador de video lo proporcionan; si no, conserva el modo VGA 13h.
 
 ---
 

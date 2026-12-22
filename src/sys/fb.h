@@ -24,5 +24,13 @@ void fb_clear(unsigned char attr);
 void fb_put_cell(int x, int y, char c, unsigned char attr);
 void fb_scroll(void);
 void fb_update_cursor(int x, int y);
+void fb_gfx_clear(unsigned char color);
+void fb_gfx_fill_rect(int x, int y, int width, int height,
+                      unsigned char color);
+void fb_gfx_xor_rect(int x, int y, int width, int height,
+                     unsigned char color);
+void fb_gfx_set_palette_entry(unsigned char index, unsigned char red,
+                              unsigned char green, unsigned char blue);
+void fb_gfx_draw_string(int x, int y, const char *text, unsigned char color);
 
 #endif

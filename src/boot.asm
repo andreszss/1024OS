@@ -2,8 +2,12 @@ bits 32                         ; El bootloader Multiboot entra directamente en 
 section .multiboot
     align 4
     dd 0x1BADB002               ; Número mágico para que QEMU reconozca el kernel
-    dd 0x03                     ; Alinear módulos y solicitar información de memoria
-    dd - (0x1BADB002 + 0x03)    ; Checksum
+    dd 0x07                     ; Alinear módulos, memoria y solicitar modo gráfico
+    dd - (0x1BADB002 + 0x07)    ; Checksum
+    dd 0                         ; Solicitar modo gráfico lineal
+    dd 640                       ; Resolución VBE preferida
+    dd 480
+    dd 32
 
 section .text
 global _start
