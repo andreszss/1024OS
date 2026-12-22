@@ -4,7 +4,7 @@
 ---
 
 # Que es 1024OS?
-1024OS es un sistema operativo ligero, hecho en C y Assembly, usando el kernel 1024.
+1024OS es un sistema operativo "unix-like", ligero, hecho en C y Assembly, usando el kernel 1024.
 Este proyecto es un experimento de desarrollo de sistemas operativos desde cero, optimizado para ejecutarse en hardware real y emuladores.
 
 ---
@@ -12,7 +12,7 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
 # Caracteristicas
 - **No necesita instalacion** → Es un LiveCD que de momento, no necesita instalacion.
 - **Compatible en PCs viejas** → Probado en una pc con 4mb de RAM.
-- **Multiboot** → Compatible con cargadores de arranque actuales (GRUB/Syslinux)
+- **Bootloaders propios (BIOS + UEFI)** → Cargadores propios sin depender de Syslinux/ISOLINUX.
 - **Hecho en C** → Su codigo principal, esta hecho en C, lo que le da velocidad al kernel.
 - **Ligero** → El kernel actual, pesa 115kb
 - **Simple** → Una terminal simple, tenemos planeado hacer una GUI.  
@@ -40,6 +40,7 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
  - nasm
  - xorriso
  - make
+ - python3
 
 ---
 
@@ -86,11 +87,8 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
  $ pacman -S mingw-w64-i686-toolchain nasm make xorriso
  ```
 
-En Windows, `make` genera solo una ISO BIOS, tanto en hosts de 32 como de 64
-bits. Linux genera una ISO híbrida BIOS + UEFI.
-El kernel solicita VBE 800x600x32 para BIOS y usa el framebuffer si el cargador
-y el adaptador de video lo proporcionan; en UEFI se elige un modo de al menos
-640x480. Si el framebuffer no está disponible, conserva el modo VGA 13h.
+Tanto en Linux como en Windows, `make` genera una ISO híbrida BIOS + UEFI (`1024OS.iso`).
+En UEFI se selecciona un modo gráfico GOP de al menos 640x480 y las funciones VGA (`vgatest`, `vgademo`, `vgaui`, `tetris`, `desktop`) delegan al framebuffer lineal; en BIOS legacy se usa el modo VGA 13h estándar.
 
 ---
 

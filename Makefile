@@ -33,8 +33,9 @@ define LINK_KERNEL
 		-O elf32-i386 temp.elf $(KERNEL_IMAGE)
 	rm -f temp.elf
 endef
-ISO_DEPS = $(KERNEL_IMAGE)
-ISO_BOOT_ARGS = -b boot.bin -c boot.cat -no-emul-boot -boot-load-size 4
+ISO_DEPS = $(KERNEL_IMAGE) $(EFI_IMG)
+ISO_BOOT_ARGS = -b boot.bin -c boot.cat -no-emul-boot -boot-load-size 4 \
+	-eltorito-alt-boot -e efi.img -no-emul-boot
 else
 ASM_FORMAT = elf32
 EFI_CC = $(CC)
@@ -51,7 +52,7 @@ endif
 
 all: $(ISO)
 ifeq ($(OS),Windows_NT)
-	@echo "-> iso BIOS generada correctamente (Windows)"
+	@echo "-> iso generada correctamente (BIOS + UEFI)"
 else
 	@echo "-> iso generada correctamente (BIOS + UEFI)"
 endif
