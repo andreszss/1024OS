@@ -11,18 +11,18 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
 
 # Caracteristicas
 - **No necesita instalacion** → Es un LiveCD que de momento, no necesita instalacion.
-- **Compatible en PCs viejas** → Probado en una pc con 2mb de RAM.
+- **Compatible en PCs viejas** → Probado en una pc con 4mb de RAM.
 - **Multiboot** → Compatible con cargadores de arranque actuales (GRUB/Syslinux)
 - **Hecho en C** → Su codigo principal, esta hecho en C, lo que le da velocidad al kernel.
-- **Ligero** → El kernel actual, pesa 10,9kb
+- **Ligero** → El kernel actual, pesa 115kb
 - **Simple** → Una terminal simple, tenemos planeado hacer una GUI.  
 
 ---
 
 # Requisitos
 - **CPU:** Intel 80386 (i386)
-- **RAM:** 2MB (o hasta menos)
-- Al menos un **CD de 1MB** (no hemos probado usar el sistema con un pendrive, ni disquete.)
+- **RAM:** 4MB (minimo)
+- Al menos un **CD de 5MB** (no hemos probado usar el sistema con un pendrive, ni disquete.)
 - **Firmware:** Legacy BIOS y UEFI x86_64 (ISO hibrida)
 - **Monitor:** Compatible con VGA
 
@@ -110,7 +110,7 @@ Cada `push` y pull request compila la ISO en GitHub Actions y la guarda como art
 Para descargarla, abre la ejecución en la pestaña **Actions** del repositorio y descarga **1024OS-development-ISO** en la sección de artefactos.
 
 # Probar con QEMU
-Instala QEMU en Gentoo con `doas emerge -av qemu`. Después puedes compilar y ejecutar sin reiniciar el equipo:
+Instala QEMU en tu sistema. Después puedes compilar y ejecutar sin reiniciar el equipo:
 
 ```shell
 $ make run
