@@ -83,12 +83,13 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
 
  4) Instala las dependencias:
  ```shell
- $ pacman -S mingw-w64-i686-toolchain mingw-w64-x86_64-toolchain nasm make xorriso
+ $ pacman -S mingw-w64-i686-toolchain nasm make xorriso
  ```
 
-En Windows, instala ambos toolchains MinGW (32 y 64 bits) y ejecuta `make`
-desde la terminal **MSYS2 MINGW32** para generar una ISO de arranque BIOS +
-UEFI. En Linux se genera una ISO híbrida BIOS + UEFI.
+En Windows de 32 bits, `make` detecta el host y genera solo una ISO BIOS.
+En Windows de 64 bits, instala también `mingw-w64-x86_64-toolchain` y ejecuta
+`make` desde **MSYS2 MINGW32** para generar una ISO híbrida BIOS + UEFI. En
+Linux se genera una ISO híbrida BIOS + UEFI.
 
 ---
 

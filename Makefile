@@ -18,6 +18,8 @@ EFI_CFLAGS = -m64 -ffreestanding -fno-builtin -fPIC -fshort-wchar -mno-red-zone 
              -mno-mmx -mno-sse -mno-sse2 -fno-stack-protector \
              -fno-asynchronous-unwind-tables -O2 -Wall -Wextra
 
+WINDOWS_HOST_ARCH ?= $(if $(filter AMD64 x86_64,$(PROCESSOR_ARCHITEW6432) $(PROCESSOR_ARCHITECTURE)),x64,x86)
+
 SYS_SRCS = $(wildcard src/sys/*.c)
 SYS_OBJS = $(SYS_SRCS:.c=.o)
 OBJS = src/boot.o src/interrupts.o src/kernel.o $(SYS_OBJS)
@@ -27,19 +29,27 @@ ifeq ($(OS),Windows_NT)
 ASM_FORMAT = win32
 CC = i686-w64-mingw32-gcc
 CFLAGS += -mno-stack-arg-probe
-EFI_CC = /mingw64/bin/x86_64-w64-mingw32-gcc
-EFI_LD = /mingw64/bin/x86_64-w64-mingw32-ld
+ifeq ($(WINDOWS_HOST_ARCH),x64)
+EFI_CC ?= /mingw64/bin/x86_64-w64-mingw32-gcc
+EFI_LD ?= /mingw64/bin/x86_64-w64-mingw32-ld
 EFI_ASM_FORMAT = win64
+endif
 define LINK_KERNEL
 	ld -m i386pe --image-base 0x100000 -T src/linker.ld $(OBJS) -o temp.elf
 	objcopy --change-section-vma .text=0x100000 --change-section-lma .text=0x100000 \
 		-O elf32-i386 temp.elf $(KERNEL_IMAGE)
 	rm -f temp.elf
 endef
+ifeq ($(WINDOWS_HOST_ARCH),x64)
 EFI_DEPS = $(EFI_IMG)
 ISO_DEPS = $(KERNEL_IMAGE) $(EFI_DEPS)
 ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table \
 	-eltorito-alt-boot -e efi.img -no-emul-boot
+else
+EFI_DEPS =
+ISO_DEPS = $(KERNEL_IMAGE)
+ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table
+endif
 else
 ASM_FORMAT = elf32
 EFI_CC = $(CC)
@@ -56,7 +66,11 @@ endif
 
 all: $(ISO)
 ifeq ($(OS),Windows_NT)
+ifeq ($(WINDOWS_HOST_ARCH),x64)
 	@echo "-> iso generada correctamente (BIOS + UEFI)"
+else
+	@echo "-> iso BIOS generada correctamente (Windows x86)"
+endif
 else
 	@echo "-> iso generada correctamente (BIOS + UEFI)"
 endif
@@ -67,6 +81,7 @@ run: $(ISO)
 debug: $(ISO)
 	$(QEMU) -m $(QEMU_MEMORY) -cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
 
+ifneq ($(OS),Windows_NT)
 run-uefi: $(ISO)
 	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
@@ -76,6 +91,7 @@ debug-uefi: $(ISO)
 	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 		-cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
+endif
 
 src/boot.o: src/boot.asm
 	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) src/boot.asm -o src/boot.o
@@ -92,7 +108,20 @@ $(KERNEL_IMAGE): $(OBJS) src/linker.ld
 	rm -f src/*.o src/sys/*.o
 
 ifeq ($(OS),Windows_NT)
-src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h
+ifeq ($(WINDOWS_HOST_ARCH),x64)
+check-uefi-toolchain:
+	@command -v "$(EFI_CC)" >/dev/null 2>&1 || { \
+		echo "Error: no se encontro $(EFI_CC)."; \
+		echo "Instala el toolchain x64 desde MSYS2 MINGW32: pacman -S mingw-w64-x86_64-toolchain"; \
+		exit 1; \
+	}
+	@command -v "$(EFI_LD)" >/dev/null 2>&1 || { \
+		echo "Error: no se encontro $(EFI_LD)."; \
+		echo "Instala el toolchain x64 desde MSYS2 MINGW32: pacman -S mingw-w64-x86_64-toolchain"; \
+		exit 1; \
+	}
+
+src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h check-uefi-toolchain
 	$(EFI_CC) -m64 -ffreestanding -fno-builtin -fshort-wchar -mno-red-zone \
 		-mno-mmx -mno-sse -mno-sse2 -fno-stack-protector \
 		-fno-asynchronous-unwind-tables -O2 -Wall -Wextra -c $< -o $@
@@ -100,9 +129,10 @@ src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h
 src/uefi/trampoline.o: src/uefi/trampoline.asm
 	nasm -f $(EFI_ASM_FORMAT) $< -o $@
 
-$(EFI_BIN): $(EFI_OBJS)
+$(EFI_BIN): $(EFI_OBJS) check-uefi-toolchain
 	$(EFI_LD) -mi386pep --subsystem 10 --entry efi_main --image-base 0x100000 \
 		--enable-reloc-section --dynamicbase $(EFI_OBJS) -o $@
+endif
 else
 src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h
 	$(EFI_CC) $(EFI_CFLAGS) -c $< -o $@
@@ -133,4 +163,9 @@ test: tests/test_host.c src/sys/ramfs.c
 	./test_host
 	rm -f test_host
 
-.PHONY: all run debug run-uefi debug-uefi clean test
+.PHONY: all run debug clean test
+ifneq ($(OS),Windows_NT)
+.PHONY: run-uefi debug-uefi
+else ifeq ($(WINDOWS_HOST_ARCH),x64)
+.PHONY: check-uefi-toolchain
+endif
