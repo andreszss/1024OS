@@ -13,7 +13,7 @@
 #define DESKTOP_NOTE_CAPACITY 512
 #define DESKTOP_SHELL_CAPACITY 768
 #define DESKTOP_SHELL_INPUT 64
-#define DESKTOP_SHELL_COLUMNS 42
+#define DESKTOP_SHELL_COLUMNS 32
 #define DESKTOP_SHELL_ROWS 11
 
 enum {
@@ -60,7 +60,7 @@ static const char *window_titles[DESKTOP_WINDOW_COUNT] = {
 };
 
 static const char *taskbar_titles[DESKTOP_WINDOW_COUNT] = {
-    "PROG", "FILE", "NOTE", "SYS", "INFO", "SH"
+    "PRG", "FIL", "NOT", "SYS", "INF", "SH"
 };
 
 static void desktop_apply_theme(void) {
@@ -205,7 +205,8 @@ static void shell_draw_output(const DesktopWindow *window) {
     int track_y = text_y;
     int track_height = DESKTOP_SHELL_ROWS * 9 - 2;
     int thumb_height = total_rows > DESKTOP_SHELL_ROWS
-                           ? track_height * DESKTOP_SHELL_ROWS / total_rows
+                           ? (int)(track_height * DESKTOP_SHELL_ROWS /
+                                   total_rows)
                            : track_height;
     if (thumb_height < 7) thumb_height = 7;
     int scroll_range = total_rows > DESKTOP_SHELL_ROWS
@@ -302,11 +303,11 @@ static void draw_window_content(int type, const DesktopWindow *window) {
         vga_fill_rect(x + 8, y + 141, window->width - 16, 1, 8);
         vga_fill_rect(x + 8, y + 143, window->width - 16, 14, 0);
         vga_draw_string_small(x + 11, y + 146, "$", 14);
-        unsigned int input_start = shell_input_length > 41
-                                       ? shell_input_length - 41 : 0;
+        unsigned int input_start = shell_input_length > 30
+                                       ? shell_input_length - 30 : 0;
         vga_draw_string_small(x + 23, y + 146,
                               shell_input + input_start, 15);
-        vga_fill_rect(x + 23 + (int)(shell_input_length - input_start) * 6,
+        vga_fill_rect(x + 23 + (int)(shell_input_length - input_start) * 8,
                       y + 155, 5, 1, 15);
     }
 }
@@ -363,7 +364,7 @@ static void draw_start_menu(void) {
     vga_draw_string_small(25, 99, "Programs", 0);
     vga_draw_string_small(25, 111, "Files", 0);
     vga_draw_string_small(25, 123, "Notepad", 0);
-    vga_draw_string_small(25, 135, "Control Panel", 0);
+    vga_draw_string_small(25, 135, "Control", 0);
     vga_draw_string_small(25, 147, "About", 0);
     vga_draw_string_small(25, 159, "Shell", 0);
 }
@@ -372,7 +373,7 @@ static void draw_taskbar(void) {
     vga_fill_rect(0, DESKTOP_TASKBAR_Y, VGA_WIDTH,
                   VGA_HEIGHT - DESKTOP_TASKBAR_Y, 7);
     vga_fill_rect(0, DESKTOP_TASKBAR_Y, VGA_WIDTH, 1, 15);
-    draw_button(2, 182, 38, 15, "Start");
+    draw_button(2, 182, 38, 15, "Menu");
 
     int button_x = 42;
     for (int i = 0; i < window_count; i++) {
