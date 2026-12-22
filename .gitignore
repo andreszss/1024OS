@@ -1,9 +1,18 @@
+# Build artifacts
 *.iso
 *.img
 *.o
 /1024
-/iso/1024
-src/uefi/bootx64.elf
-src/uefi/BOOTX64.EFI
+/temp.elf
+/test_host
 /.kernel.syms
+
+# UEFI loader build outputs
+/src/uefi/*.elf
+/src/uefi/BOOTX64.EFI
+
+# Generated ISO contents
+/iso/1024
+/iso/efi.img
+/iso/boot.bin
 /iso/bin/
