@@ -252,7 +252,7 @@ int ramfs_ls_directory(const char *path) {
     RamfsListContext list = {0};
     if (ramfs_visit_directory(path, ramfs_print_entry, &list) != 0) return -1;
     if (list.count == 0) {
-        print(path && *path ? "(directorio vacio)\n" : "(ramfs vacio)\n", 0x07);
+        print(path && *path ? "(empty directory)\n" : "(ramfs empty)\n", 0x07);
     }
     return 0;
 }

@@ -1,34 +1,34 @@
 # 1024OS
-~ Sistema simple hecho en C y Assembly. ~
+~ A simple system made in C and Assembly. ~
 
 ---
 
-# Que es 1024OS?
-1024OS es un sistema operativo "unix-like", ligero, hecho en C y Assembly, usando el kernel 1024.
-Este proyecto es un experimento de desarrollo de sistemas operativos desde cero, optimizado para ejecutarse en hardware real y emuladores.
+# What is 1024OS?
+1024OS is a lightweight "unix-like" operating system made in C and Assembly, using the 1024 kernel.
+This project is an experiment in operating system development from scratch, optimized to run on real hardware and emulators.
 
 ---
 
-# Caracteristicas
-- **No necesita instalacion** → Es un LiveCD que de momento, no necesita instalacion.
-- **Compatible en PCs viejas** → Probado en una pc con 4mb de RAM.
-- **Bootloaders propios (BIOS + UEFI)** → Cargadores propios sin depender de Syslinux/ISOLINUX.
-- **Hecho en C** → Su codigo principal, esta hecho en C, lo que le da velocidad al kernel.
-- **Ligero** → El kernel actual, pesa 115kb
-- **Simple** → Una terminal simple, tenemos planeado hacer una GUI.  
+# Features
+- **No installation required** → It is a LiveCD that currently does not need installation.
+- **Compatible with old PCs** → Tested on a PC with 4MB of RAM.
+- **Custom bootloaders (BIOS + UEFI)** → Custom loaders without relying on Syslinux/ISOLINUX.
+- **Made in C** → Its main code is written in C, which gives the kernel its speed.
+- **Lightweight** → The current kernel weighs 115kb
+- **Simple** → A simple terminal, we plan to make a GUI.
 
 ---
 
-# Requisitos
+# Requirements
 - **CPU:** Intel 80386 (i386)
-- **RAM:** 4MB (minimo)
-- Al menos un **CD de 5MB** (no hemos probado usar el sistema con un pendrive, ni disquete.)
-- **Firmware:** Legacy BIOS y UEFI x86_64 (ISO hibrida)
-- **Monitor:** Compatible con VGA
+- **RAM:** 4MB (minimum)
+- At least a **5MB CD** (we have not tested using the system with a USB drive or floppy disk.)
+- **Firmware:** Legacy BIOS and UEFI x86_64 (hybrid ISO)
+- **Monitor:** VGA-compatible
 
 ---
 
-# Dependencias
+# Dependencies
 ## **Linux:**
  - nasm
  - gcc
@@ -44,7 +44,7 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
 
 ---
 
-# Como obtener las dependencias
+# How to get the dependencies
 ## **Linux:**
  - **Base Debian (Ubuntu, Linux Mint, etc):**
   ```shell
@@ -73,57 +73,57 @@ Este proyecto es un experimento de desarrollo de sistemas operativos desde cero,
   ```
 
 ## **Windows:**
- 1) Descarga [MSYS2](https://msys2.org)
+ 1) Download [MSYS2](https://msys2.org)
 
- 2) Abre la terminal de MSYS2
+ 2) Open the MSYS2 terminal
 
- 3) Actualiza los paquetes:
+ 3) Update the packages:
  ```shell
  $ pacman -Syu
  ```
 
- 4) Instala las dependencias:
+ 4) Install the dependencies:
  ```shell
  $ pacman -S mingw-w64-i686-toolchain nasm make xorriso
  ```
 
-Tanto en Linux como en Windows, `make` genera una ISO híbrida BIOS + UEFI (`1024OS.iso`).
-En UEFI se selecciona un modo gráfico GOP de al menos 640x480 y las funciones VGA (`vgatest`, `vgademo`, `vgaui`, `tetris`, `desktop`) delegan al framebuffer lineal; en BIOS legacy se usa el modo VGA 13h estándar.
+On both Linux and Windows, `make` generates a hybrid BIOS + UEFI ISO (`1024OS.iso`).
+On UEFI a GOP graphics mode of at least 640x480 is selected and the VGA functions (`vgatest`, `vgademo`, `vgaui`, `tetris`, `desktop`) delegate to the linear framebuffer; on legacy BIOS the standard VGA mode 13h is used.
 
 ---
 
-# Compilar
- 1) Clonar el repositorio:
+# Building
+ 1) Clone the repository:
  ```shell
  $ git clone https://github.com/andrszss/1024OS.git
  $ cd 1024OS
  ```
- 2) Compilar:
+ 2) Build:
  ```shell
  $ make
  ```
 
-## Compilaciones de desarrollo en GitHub Actions
-Cada `push` y pull request compila la ISO en GitHub Actions y la guarda como artefacto descargable durante 30 días. Es una compilación de desarrollo para probar cambios; puede tener errores y no es una versión estable ni una release.
+## Development builds on GitHub Actions
+Every `push` and pull request builds the ISO on GitHub Actions and saves it as a downloadable artifact for 30 days. It is a development build for testing changes; it may have bugs and is not a stable version or a release.
 
-Para descargarla, abre la ejecución en la pestaña **Actions** del repositorio y descarga **1024OS-development-ISO** en la sección de artefactos.
+To download it, open the run in the repository's **Actions** tab and download **1024OS-development-ISO** from the artifacts section.
 
-# Probar con QEMU
-Instala QEMU en tu sistema. Después puedes compilar y ejecutar sin reiniciar el equipo:
+# Testing with QEMU
+Install QEMU on your system. Then you can build and run without rebooting the machine:
 
 ```shell
 $ make run
 ```
 
-Para iniciar con UEFI (OVMF):
+To start with UEFI (OVMF):
 
 ```shell
 $ make run-uefi
 ```
 
-Puedes indicar otra ruta de firmware con `OVMF_CODE=/ruta/a/OVMF_CODE.fd make run-uefi` o ajustar la memoria con `QEMU_UEFI_MEMORY=128M`.
+You can specify another firmware path with `OVMF_CODE=/path/to/OVMF_CODE.fd make run-uefi` or adjust the memory with `QEMU_UEFI_MEMORY=128M`.
 
-Para iniciar QEMU detenido y escuchar conexiones de GDB:
+To start QEMU paused and listening for GDB connections:
 
 ```shell
 $ make debug
@@ -132,33 +132,33 @@ $ make debug-uefi
 
 ---
 
-# Compilar (manualmente)
- 1) Clonar el repositorio:
+# Building (manually)
+ 1) Clone the repository:
 ```shell
 $ git clone https://github.com/andreszss/1024OS.git
 $ cd 1024OS
 ```
- 2) Compilar el boot.asm:
+ 2) Build boot.asm:
 ```shell
 $ nasm -f elf32 src/boot.asm -o src/boot.o
 ```
- 3) Compilar el binario:
+ 3) Build the binary:
 ```shell
 $ gcc -m32 -ffreestanding -fno-pic -fno-stack-protector -Isrc -c src/kernel.c -o src/kernel.o
 ```
- 4) Enlazar el kernel:
+ 4) Link the kernel:
 ```shell
 $ ld -m elf_i386 -T src/linker.ld src/boot.o src/kernel.o -o 1024
 ```
- 5) Mover el kernel compilado a la carpeta iso:
+ 5) Move the compiled kernel to the iso folder:
 ```shell
 $ mv 1024 iso
 ```
- 6) Generar la ISO:
+ 6) Generate the ISO:
 ```shell
 $ xorriso -as mkisofs -o 1024OS.iso -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table iso
 ```
- 7) Limpiar archivos temporales:
+ 7) Clean up temporary files:
 ```shell
 $ rm src/*.o
 ```

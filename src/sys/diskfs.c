@@ -44,7 +44,7 @@ int diskfs_ls(void) {
         return -1;
     }
     if (entries[0].magic != DISKFS_MAGIC) {
-        print("diskfs: sin formato (usa 'mkfs.disk').\n", 0x0E);
+        print("diskfs: unformatted (use 'mkfs.disk').\n", 0x0E);
         return -1;
     }
     int count = 0;

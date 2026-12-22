@@ -20,9 +20,7 @@
 #include <sys/task.h>
 #include <sys/vfs.h>
 #include <sys/vga.h>
-#include <sys/desktop.h>
 #include <sys/nano.h>
-#include <sys/tetris.h>
 #include <sys/fb.h>
 #include <sys/sysrecurses.h>
 
@@ -81,7 +79,7 @@ static int command_alias_set(char *arguments) {
     if (!*equals) {
         int index = command_alias_find(arguments);
         if (index < 0) {
-            print("alias: no existe ese alias.\n", 0x0C);
+            print("alias: no such alias.\n", 0x0C);
             return 1;
         }
         command_alias_print(&command_aliases[index]);
@@ -99,32 +97,32 @@ static int command_alias_set(char *arguments) {
 
     if (!command_alias_name_valid(arguments) ||
         name_length >= COMMAND_ALIAS_NAME_SIZE) {
-        print("Uso: alias nombre='comando'\n", 0x0E);
+        print("Usage: alias name='command'\n", 0x0E);
         return 1;
     }
 
     if (value_length >= 2 && (value[0] == '\'' || value[0] == '"')) {
         char quote = value[0];
         if (value[value_length - 1] != quote) {
-            print("alias: comillas sin cerrar.\n", 0x0C);
+            print("alias: unmatched quote.\n", 0x0C);
             return 1;
         }
         value[value_length - 1] = '\0';
         value++;
         value_length -= 2;
     } else if (value_length && (value[0] == '\'' || value[0] == '"')) {
-        print("alias: comillas sin cerrar.\n", 0x0C);
+        print("alias: unmatched quote.\n", 0x0C);
         return 1;
     }
 
     if (value_length >= COMMAND_ALIAS_VALUE_SIZE) {
-        print("alias: comando demasiado largo.\n", 0x0C);
+        print("alias: command too long.\n", 0x0C);
         return 1;
     }
     int index = command_alias_find(arguments);
     if (index < 0) {
         if (command_alias_count >= COMMAND_ALIAS_LIMIT) {
-            print("alias: limite de alias alcanzado.\n", 0x0C);
+            print("alias: alias limit reached.\n", 0x0C);
             return 1;
         }
         index = command_alias_count++;
@@ -140,12 +138,12 @@ static int command_alias_remove(const char *name) {
         return 0;
     }
     if (!command_alias_name_valid(name)) {
-        print("Uso: unalias nombre\n", 0x0E);
+        print("Usage: unalias name\n", 0x0E);
         return 1;
     }
     int index = command_alias_find(name);
     if (index < 0) {
-        print("unalias: no existe ese alias.\n", 0x0C);
+        print("unalias: no such alias.\n", 0x0C);
         return 1;
     }
     for (int i = index; i < command_alias_count - 1; i++) {
@@ -168,7 +166,7 @@ static int command_alias_expand(char *command) {
     if (index < 0) return -1;
 
     if (command_alias_expansion_depth >= COMMAND_ALIAS_LIMIT) {
-        print("alias: expansion circular o demasiado profunda.\n", 0x0C);
+        print("alias: circular or too deep expansion.\n", 0x0C);
         return -2;
     }
 
@@ -176,20 +174,20 @@ static int command_alias_expand(char *command) {
     unsigned int output_length = 0;
     for (unsigned int i = 0; command_aliases[index].value[i]; i++) {
         if (output_length + 1 >= sizeof(expanded)) {
-            print("alias: comando expandido demasiado largo.\n", 0x0C);
+            print("alias: expanded command too long.\n", 0x0C);
             return -2;
         }
         expanded[output_length++] = command_aliases[index].value[i];
     }
     if (command[name_length]) {
         if (output_length + 1 >= sizeof(expanded)) {
-            print("alias: comando expandido demasiado largo.\n", 0x0C);
+            print("alias: expanded command too long.\n", 0x0C);
             return -2;
         }
         expanded[output_length++] = ' ';
         for (unsigned int i = name_length + 1; command[i]; i++) {
             if (output_length + 1 >= sizeof(expanded)) {
-                print("alias: comando expandido demasiado largo.\n", 0x0C);
+                print("alias: expanded command too long.\n", 0x0C);
                 return -1;
             }
             expanded[output_length++] = command[i];
@@ -230,14 +228,14 @@ static void command_tree_entry(const char *name, int is_dir, void *context) {
     if (length) child.path[length++] = '/';
     for (unsigned int i = 0; name[i]; i++) {
         if (length + 1 >= sizeof(child.path)) {
-            print("tree: ruta demasiado larga.\n", 0x0C);
+            print("tree: path too long.\n", 0x0C);
             return;
         }
         child.path[length++] = name[i];
     }
     child.path[length] = '\0';
     if (ramfs_visit_directory(child.path, command_tree_entry, &child) != 0) {
-        print("tree: error leyendo directorio RAMFS.\n", 0x0C);
+        print("tree: error reading RAMFS directory.\n", 0x0C);
     }
 }
 
@@ -245,11 +243,11 @@ static int command_ramfs_tree(const char *path) {
     char root[RAMFS_NAME_LEN];
     root[0] = '\0';
     if (path && *path && command_resolve_ramfs_path(path, root) != 0) {
-        print("tree: ruta invalida o demasiado larga.\n", 0x0C);
+        print("tree: invalid or too long path.\n", 0x0C);
         return 1;
     }
     if (!ramfs_is_directory(root)) {
-        print("tree: directorio no encontrado.\n", 0x0C);
+        print("tree: directory not found.\n", 0x0C);
         return 1;
     }
 
@@ -269,7 +267,7 @@ static int command_ramfs_tree(const char *path) {
     }
     context.path[length] = '\0';
     if (ramfs_visit_directory(root, command_tree_entry, &context) != 0) {
-        print("tree: error leyendo directorio RAMFS.\n", 0x0C);
+        print("tree: error reading RAMFS directory.\n", 0x0C);
         return 1;
     }
     return 0;
@@ -392,7 +390,7 @@ static int pager_print_line(const char *text, unsigned char color, int *lines) {
     print(text, color);
     (*lines)++;
     if (*lines >= 21) {
-        print("-- Mas (Espacio/Enter: seguir, q: salir) --", 0x0E);
+        print("-- More (Space/Enter: next, q: quit) --", 0x0E);
         int quit = pager_wait_key();
         print("\n", 0x07);
         *lines = 0;
@@ -402,7 +400,7 @@ static int pager_print_line(const char *text, unsigned char color, int *lines) {
 }
 
 static void ring3_demo_entry(void) {
-    const char *msg = "Hola desde Ring 3 (via int 0x80)!\n";
+    const char *msg = "Hello from Ring 3 (via int 0x80)!\n";
     asm volatile("int $0x80" : : "a"(SYS_WRITE), "b"(msg), "c"(0x0A));
     while (1) {
         /* Ring 3 cannot execute hlt; spin */
@@ -419,7 +417,7 @@ int cmd_uname(const char *args) {
         if (args[i] == '-') {
             i++;
             if (args[i] == '\0' || args[i] == ' ') {
-                print("Uso: uname [asrvm]\n", 0x0E);
+                print("Usage: uname [asrvm]\n", 0x0E);
                 return 1;
             }
         }
@@ -433,10 +431,10 @@ int cmd_uname(const char *args) {
                 case 'm': m = 1; break;
                 default: {
                     char bad[2] = { args[i], '\0' };
-                    print("uname: opcion invalida -- ", 0x0C);
+                    print("uname: invalid option -- ", 0x0C);
                     print(bad, 0x0C);
                     print("\n", 0x0C);
-                    print("Uso: uname [asrvm]\n", 0x0E);
+                    print("Usage: uname [asrvm]\n", 0x0E);
                     return 1;
                 }
             }
@@ -462,7 +460,7 @@ int parse_and_execute_single(char *cmd_buf) {
     if (strcmp(cmd_buf, "alias") == 0) return command_alias_set(cmd_buf + 5);
     if (strncmp(cmd_buf, "alias ", 6) == 0) return command_alias_set(cmd_buf + 6);
     if (strcmp(cmd_buf, "unalias") == 0) {
-        print("Uso: unalias nombre\n", 0x0E);
+        print("Usage: unalias name\n", 0x0E);
         return 1;
     }
     if (strncmp(cmd_buf, "unalias ", 8) == 0) {
@@ -471,7 +469,7 @@ int parse_and_execute_single(char *cmd_buf) {
         if (strcmp(name, "-a") == 0) return command_alias_remove(name);
         for (unsigned int i = 0; name[i]; i++) {
             if (name[i] == ' ') {
-                print("Uso: unalias nombre\n", 0x0E);
+                print("Usage: unalias name\n", 0x0E);
                 return 1;
             }
         }
@@ -489,12 +487,12 @@ int parse_and_execute_single(char *cmd_buf) {
             trim(cmd_buf);
             trim(right);
             if (*right == '\0') {
-                print("Pipe: falta comando destino.\n", 0x0C);
+                print("Pipe: missing destination command.\n", 0x0C);
                 return 1;
             }
             char *cap = (char *)kmalloc(2048);
             if (!cap) {
-                print("Pipe: sin memoria.\n", 0x0C);
+                print("Pipe: out of memory.\n", 0x0C);
                 return 1;
             }
             unsigned int cap_len = 0;
@@ -559,7 +557,7 @@ int parse_and_execute_single(char *cmd_buf) {
                     }
                 }
             } else {
-                print("Pipe: destino soportado: less, head, wc, grep.\n", 0x0E);
+                print("Pipe: supported destinations: less, head, wc, grep.\n", 0x0E);
                 rc = 1;
             }
             kfree(cap);
@@ -574,12 +572,12 @@ int parse_and_execute_single(char *cmd_buf) {
             trim(cmd_buf);
             trim(target);
             if (*target == '\0') {
-                print("Redireccion: falta archivo destino.\n", 0x0C);
+                print("Redirection: missing target file.\n", 0x0C);
                 return 1;
             }
             char *cap = (char *)kmalloc(2048);
             if (!cap) {
-                print("Redireccion: sin memoria.\n", 0x0C);
+                print("Redirection: out of memory.\n", 0x0C);
                 return 1;
             }
             unsigned int cap_len = 0;
@@ -589,7 +587,7 @@ int parse_and_execute_single(char *cmd_buf) {
             char ramfs_path[RAMFS_NAME_LEN];
             if (command_resolve_ramfs_path(target, ramfs_path) != 0 ||
                 ramfs_write(ramfs_path, cap) != 0) {
-                print("Redireccion: error escribiendo en RAMFS.\n", 0x0C);
+                print("Redirection: error writing to RAMFS.\n", 0x0C);
                 rc = 1;
             }
             kfree(cap);
@@ -620,11 +618,11 @@ int parse_and_execute_single(char *cmd_buf) {
         trim(var_name);
         trim(var_val);
         if (set_env_var(var_name, var_val) == 0) return 0;
-        print("Variable: nombre/valor demasiado largo o limite alcanzado.\n", 0x0C);
+        print("Variable: name/value too long or limit reached.\n", 0x0C);
         return 1;
     }
     if (is_export) {
-        print("Uso: export NOMBRE=valor\n", 0x0E);
+        print("Usage: export NAME=value\n", 0x0E);
         return 1;
     }
 
@@ -633,7 +631,7 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     if (strcmp(cmd_buf, "help debug") == 0) {
-        print("Comandos de depuracion:\n", 0x0E);
+        print("Debug commands:\n", 0x0E);
         print("  memtest / heaptest / irqtest\n", 0x0F);
         print("  syscalltest / ring3test / elftest\n", 0x0F);
         print("  vgatest / vgademo / vgaui / desktop / diskinfo\n", 0x0F);
@@ -641,36 +639,33 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     if (strcmp(cmd_buf, "help games") == 0) {
-        print("Juegos:\n", 0x0E);
-        print("  tetris   juega Tetris en VGA Mode 13h.\n", 0x0F);
+        print("Games:\n", 0x0E);
+        print("  tetris   play Tetris in VGA Mode 13h.\n", 0x0F);
         return 0;
-    }
-    if (strcmp(cmd_buf, "tetris") == 0) {
-        return tetris_run();
     }
     if (strcmp(cmd_buf, "help") == 0) {
         int lines = 0;
-        if (pager_print_line("Sistema y shell:\n", 0x0A, &lines)) return 0;
-        if (pager_print_line("  clear / Ctrl+L    limpia la pantalla.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  history           muestra el historial de comandos.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  nano <archivo>    edita archivos en ramfs.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  alias / unalias   crea, lista o elimina alias de shell.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  ps / spawn / kill gestiona tareas del kernel.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  lsblk             lista dispositivos de bloques.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  loadkeys <us|es>  cambia distribucion de teclado.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("System and shell:\n", 0x0A, &lines)) return 0;
+        if (pager_print_line("  clear / Ctrl+L    clears the screen.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  history           shows command history.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  nano <file>       edits files in ramfs.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  alias / unalias   creates, lists or removes shell aliases.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  ps / spawn / kill manages kernel tasks.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  lsblk             lists block devices.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  loadkeys <us|es>  changes keyboard layout.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  fetch / uname / whoami / credits\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  help variables    lista variables de entorno.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  help games        lista los juegos disponibles.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("Utilidades y reloj:\n", 0x0A, &lines)) return 0;
+        if (pager_print_line("  help variables    lists environment variables.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  help games        lists available games.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("Utilities and clock:\n", 0x0A, &lines)) return 0;
         if (pager_print_line("  echo / calc / date / settime / beep\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  reboot / poweroff\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("Archivos (FHS, /media/cdrom y /mnt/disk):\n", 0x0B, &lines)) return 0;
-        if (pager_print_line("  ls [ruta] / cd / pwd / cat <archivo>\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  less / head / wc / hexdump <archivo>\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  touch / mkdir / write / rm / rmdir (en ramfs)\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  tree [ruta]       muestra el arbol de directorios.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("Pipes y redireccion: cmd | less|head|wc , cmd > archivo\n", 0x07, &lines)) return 0;
-        if (pager_print_line("Atajos: Tab (autocompletar), Flechas, Home/End, Del.\n", 0x07, &lines)) return 0;
+        if (pager_print_line("Files (FHS, /media/cdrom and /mnt/disk):\n", 0x0B, &lines)) return 0;
+        if (pager_print_line("  ls [path] / cd / pwd / cat <file>\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  less / head / wc / hexdump <file>\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  touch / mkdir / write / rm / rmdir (in ramfs)\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  tree [path]       shows the directory tree.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("Pipes and redirection: cmd | less|head|wc , cmd > file\n", 0x07, &lines)) return 0;
+        if (pager_print_line("Shortcuts: Tab (autocomplete), Arrows, Home/End, Del.\n", 0x07, &lines)) return 0;
         return 0;
     } 
     else if (strcmp(cmd_buf, "dmesg") == 0 || strcmp(cmd_buf, "log") == 0) {
@@ -682,13 +677,13 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "less") == 0) {
-        print("Uso: less <archivo>\n", 0x0E);
+        print("Usage: less <file>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "less ", 5) == 0) {
         Iso9660Entry entry;
         if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 5, &entry) <= 0 || (entry.flags & 0x02)) {
-            print("less: archivo no encontrado.\n", 0x0C);
+            print("less: file not found.\n", 0x0C);
             return 1;
         }
         unsigned char buf[512];
@@ -702,7 +697,7 @@ int parse_and_execute_single(char *cmd_buf) {
                 if (buf[i] == '\n') {
                     lines++;
                     if (lines >= 21) {
-                        print("-- Mas (Espacio/Enter: seguir, q: salir) --", 0x0E);
+                        print("-- More (Space/Enter: next, q: quit) --", 0x0E);
                         int quit = pager_wait_key();
                         print("\n", 0x07);
                         lines = 0;
@@ -715,13 +710,13 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "head") == 0) {
-        print("Uso: head <archivo>\n", 0x0E);
+        print("Usage: head <file>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "head ", 5) == 0) {
         Iso9660Entry entry;
         if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 5, &entry) <= 0 || (entry.flags & 0x02)) {
-            print("head: archivo no encontrado.\n", 0x0C);
+            print("head: file not found.\n", 0x0C);
             return 1;
         }
         unsigned char buf[512];
@@ -735,13 +730,13 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "wc") == 0) {
-        print("Uso: wc <archivo>\n", 0x0E);
+        print("Usage: wc <file>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "wc ", 3) == 0) {
         Iso9660Entry entry;
         if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 3, &entry) <= 0 || (entry.flags & 0x02)) {
-            print("wc: archivo no encontrado.\n", 0x0C);
+            print("wc: file not found.\n", 0x0C);
             return 1;
         }
         unsigned char buf[512];
@@ -769,14 +764,14 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "hexdump") == 0) {
-        print("Uso: hexdump <archivo>\n", 0x0E);
+        print("Usage: hexdump <file>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "hexdump ", 8) == 0) {
         static const char hex[] = "0123456789ABCDEF";
         Iso9660Entry entry;
         if (!iso9660_is_ready() || iso9660_find_file(cmd_buf + 8, &entry) <= 0 || (entry.flags & 0x02)) {
-            print("hexdump: archivo no encontrado.\n", 0x0C);
+            print("hexdump: file not found.\n", 0x0C);
             return 1;
         }
         unsigned char buf[128];
@@ -807,33 +802,33 @@ int parse_and_execute_single(char *cmd_buf) {
         return nano_run(cmd_buf + 5);
     }
     else if (strcmp(cmd_buf, "touch") == 0) {
-        print("Uso: touch <archivo>\n", 0x0E);
+        print("Usage: touch <file>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "touch ", 6) == 0) {
         char path[RAMFS_NAME_LEN];
         if (command_resolve_ramfs_path(cmd_buf + 6, path) != 0 ||
             ramfs_touch(path) != 0) {
-            print("touch: no se pudo crear archivo.\n", 0x0C);
+            print("touch: could not create file.\n", 0x0C);
             return 1;
         }
         return 0;
     }
     else if (strcmp(cmd_buf, "mkdir") == 0) {
-        print("Uso: mkdir <directorio>\n", 0x0E);
+        print("Usage: mkdir <directory>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "mkdir ", 6) == 0) {
         char path[RAMFS_NAME_LEN];
         if (command_resolve_ramfs_path(cmd_buf + 6, path) != 0 ||
             ramfs_mkdir(path) != 0) {
-            print("mkdir: no se pudo crear directorio.\n", 0x0C);
+            print("mkdir: could not create directory.\n", 0x0C);
             return 1;
         }
         return 0;
     }
     else if (strcmp(cmd_buf, "write") == 0) {
-        print("Uso: write <archivo> <texto>\n", 0x0E);
+        print("Usage: write <file> <text>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "write ", 6) == 0) {
@@ -841,53 +836,53 @@ int parse_and_execute_single(char *cmd_buf) {
         char *space = arg;
         while (*space && *space != ' ') space++;
         if (*space != ' ') {
-            print("Uso: write <archivo> <texto>\n", 0x0E);
+            print("Usage: write <file> <text>\n", 0x0E);
             return 1;
         }
         *space = '\0';
         char path[RAMFS_NAME_LEN];
         if (command_resolve_ramfs_path(arg, path) != 0 ||
             ramfs_write(path, space + 1) != 0) {
-            print("write: error escribiendo archivo.\n", 0x0C);
+            print("write: error writing file.\n", 0x0C);
             return 1;
         }
         return 0;
     }
     else if (strcmp(cmd_buf, "ramcat") == 0) {
-        print("Uso: ramcat <archivo>\n", 0x0E);
+        print("Usage: ramcat <file>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "ramcat ", 7) == 0) {
         char path[RAMFS_NAME_LEN];
         if (command_resolve_ramfs_path(cmd_buf + 7, path) != 0 ||
             ramfs_read(path) != 0) {
-            print("ramcat: archivo no encontrado.\n", 0x0C);
+            print("ramcat: file not found.\n", 0x0C);
             return 1;
         }
         return 0;
     }
     else if (strcmp(cmd_buf, "rm") == 0) {
-        print("Uso: rm <nombre>\n", 0x0E);
+        print("Usage: rm <name>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "rm ", 3) == 0) {
         char path[RAMFS_NAME_LEN];
         if (command_resolve_ramfs_path(cmd_buf + 3, path) != 0 ||
             ramfs_rm(path) != 0) {
-            print("rm: no encontrado o directorio no vacio.\n", 0x0C);
+            print("rm: not found or directory not empty.\n", 0x0C);
             return 1;
         }
         return 0;
     }
     else if (strcmp(cmd_buf, "rmdir") == 0) {
-        print("Uso: rmdir <directorio>\n", 0x0E);
+        print("Usage: rmdir <directory>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "rmdir ", 6) == 0) {
         char path[RAMFS_NAME_LEN];
         if (command_resolve_ramfs_path(cmd_buf + 6, path) != 0 ||
             !*path || !ramfs_is_directory(path) || ramfs_rm(path) != 0) {
-            print("rmdir: directorio no encontrado o no vacio.\n", 0x0C);
+            print("rmdir: directory not found or not empty.\n", 0x0C);
             return 1;
         }
         return 0;
@@ -905,7 +900,7 @@ int parse_and_execute_single(char *cmd_buf) {
     else if (strcmp(cmd_buf, "top") == 0) {
         while (1) {
             clear_screen();
-            print("1024OS top (pulsa 'q' para salir)\n\n", 0x0E);
+            print("1024OS top (press 'q' to quit)\n\n", 0x0E);
             task_list();
             for (int i = 0; i < 20; i++) {
                 unsigned char sc;
@@ -919,25 +914,25 @@ int parse_and_execute_single(char *cmd_buf) {
     else if (strcmp(cmd_buf, "spawn") == 0) {
         int pid = task_spawn("worker", task_demo_worker);
         if (pid < 0) {
-            print("spawn: no hay slots libres.\n", 0x0C);
+            print("spawn: no free slots.\n", 0x0C);
             return 1;
         }
         char num[12];
         itoa(pid, num);
-        print("Tarea iniciada con PID ", 0x0A);
+        print("Task started with PID ", 0x0A);
         print(num, 0x0F);
         print("\n", 0x07);
         return 0;
     }
     else if (strcmp(cmd_buf, "kill") == 0) {
-        print("Uso: kill <pid>\n", 0x0E);
+        print("Usage: kill <pid>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "kill ", 5) == 0) {
         const char *p = cmd_buf + 5;
         int pid = 0;
         if (*p < '0' || *p > '9') {
-            print("Uso: kill <pid>\n", 0x0E);
+            print("Usage: kill <pid>\n", 0x0E);
             return 1;
         }
         while (*p >= '0' && *p <= '9') {
@@ -945,10 +940,10 @@ int parse_and_execute_single(char *cmd_buf) {
             p++;
         }
         if (task_kill(pid) != 0) {
-            print("kill: PID no encontrado o protegido.\n", 0x0C);
+            print("kill: PID not found or protected.\n", 0x0C);
             return 1;
         }
-        print("Tarea terminada.\n", 0x0A);
+        print("Task terminated.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "syscalltest") == 0) {
@@ -966,20 +961,20 @@ int parse_and_execute_single(char *cmd_buf) {
         unsigned int *ustack = (unsigned int *)kmalloc(4096);
         unsigned int *kstack = (unsigned int *)kmalloc(4096);
         if (!ustack || !kstack) {
-            print("ring3test: sin memoria.\n", 0x0C);
+            print("ring3test: out of memory.\n", 0x0C);
             return 1;
         }
         tss_set_kernel_stack((unsigned int)(kstack + 1024));
         task_spawn("ring3_user", ring3_demo_entry);
-        print("Tarea Ring 3 lanzada (ver ps).\n", 0x0A);
+        print("Ring 3 task launched (see ps).\n", 0x0A);
         (void)ustack;
         return 0;
     }
     else if (strcmp(cmd_buf, "diskinfo") == 0) {
         if (ata_is_present()) {
-            print("ATA Primary Master: presente (PIO listo)\n", 0x0A);
+            print("ATA Primary Master: present (PIO ready)\n", 0x0A);
         } else {
-            print("ATA Primary Master: no detectado\n", 0x0E);
+            print("ATA Primary Master: not detected\n", 0x0E);
         }
         return 0;
     }
@@ -1009,33 +1004,33 @@ int parse_and_execute_single(char *cmd_buf) {
         kfree(code_dest);
         char num[12];
         itoa(ret, num);
-        print("elftest: ELF32 retorno ", 0x0A);
+        print("elftest: ELF32 returned ", 0x0A);
         print(num, 0x0F);
         print("\n", 0x07);
         return 0;
     }
     else if (strcmp(cmd_buf, "loadkeys") == 0) {
-        print("Distribucion actual: ", 0x07);
+        print("Current layout: ", 0x07);
         print(keyboard_get_layout(), 0x0F);
-        print(" (uso: loadkeys <us|es>)\n", 0x07);
+        print(" (usage: loadkeys <us|es>)\n", 0x07);
         return 0;
     }
     else if (strncmp(cmd_buf, "loadkeys ", 9) == 0) {
         if (keyboard_set_layout(cmd_buf + 9) != 0) {
-            print("loadkeys: distribucion soportada: us, es\n", 0x0C);
+            print("loadkeys: supported layouts: us, es\n", 0x0C);
             return 1;
         }
-        print("Teclado cambiado a: ", 0x0A);
+        print("Keyboard changed to: ", 0x0A);
         print(keyboard_get_layout(), 0x0F);
         print("\n", 0x07);
         return 0;
     }
     else if (strcmp(cmd_buf, "mkfs.disk") == 0) {
         if (diskfs_format() != 0) {
-            print("mkfs.disk: error formateando ATA.\n", 0x0C);
+            print("mkfs.disk: error formatting ATA.\n", 0x0C);
             return 1;
         }
-        print("Disco /mnt/disk formateado.\n", 0x0A);
+        print("Disk /mnt/disk formatted.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "lsblk") == 0) {
@@ -1053,8 +1048,8 @@ int parse_and_execute_single(char *cmd_buf) {
         vga_fill_rect(20, 20, 280, 160, 7);
         vga_fill_rect(20, 20, 280, 20, 9);
         vga_draw_string(28, 22, "1024OS v0.6 - VGA + Mouse", 15);
-        vga_draw_string(32, 56, "Mueve el raton en QEMU", 0);
-        vga_draw_string(32, 80, "Pulsa 'q' para salir", 4);
+        vga_draw_string(32, 56, "Move the mouse in QEMU", 0);
+        vga_draw_string(32, 80, "Press 'q' to quit", 4);
 
         int prev_x = -1, prev_y = -1;
         while (1) {
@@ -1080,10 +1075,6 @@ int parse_and_execute_single(char *cmd_buf) {
         vga_exit_to_text();
         return 0;
     }
-    else if (strcmp(cmd_buf, "desktop") == 0) {
-        desktop_run();
-        return 0;
-    }
     else if (strcmp(cmd_buf, "vgademo") == 0) {
         vga_enter_mode13h();
         for (int y = 0; y < VGA_HEIGHT; y++) {
@@ -1099,7 +1090,7 @@ int parse_and_execute_single(char *cmd_buf) {
         }
         pager_wait_key();
         vga_exit_to_text();
-        print("VGA Mode 13h (320x200x256) verificado.\n", 0x0A);
+        print("VGA Mode 13h (320x200x256) verified.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "vgatest") == 0) {
@@ -1111,7 +1102,7 @@ int parse_and_execute_single(char *cmd_buf) {
         vga_fill_rect(60, 110, 200, 40, 14); /* yellow */
         pager_wait_key();
         vga_exit_to_text();
-        print("Modo texto restaurado.\n", 0x0A);
+        print("Text mode restored.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "clear") == 0) {
@@ -1133,7 +1124,7 @@ int parse_and_execute_single(char *cmd_buf) {
         return vfs_ls(path) == 0 ? 0 : 1;
     }
     else if (strcmp(cmd_buf, "cat") == 0) {
-        print("Uso: cat <archivo>\n", 0x0E);
+        print("Usage: cat <file>\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "cat ", 4) == 0) {
@@ -1146,15 +1137,15 @@ int parse_and_execute_single(char *cmd_buf) {
         Iso9660Entry entry;
         int found = iso9660_find_file(path, &entry);
         if (found < 0) {
-            print("cat: error al resolver la ruta ISO9660.\n", 0x0C);
+            print("cat: error resolving ISO9660 path.\n", 0x0C);
             return 1;
         }
         if (!found) {
-            print("cat: archivo no encontrado.\n", 0x0C);
+            print("cat: file not found.\n", 0x0C);
             return 1;
         }
         if (entry.flags & 0x02) {
-            print("cat: la ruta indicada es un directorio.\n", 0x0C);
+            print("cat: the specified path is a directory.\n", 0x0C);
             return 1;
         }
 
@@ -1164,7 +1155,7 @@ int parse_and_execute_single(char *cmd_buf) {
         while (offset < entry.size) {
             int amount = iso9660_read_file(&entry, offset, buffer, sizeof(buffer));
             if (amount <= 0) {
-                print("cat: error al leer el archivo desde el CD.\n", 0x0C);
+                print("cat: error reading file from CD.\n", 0x0C);
                 return 1;
             }
             for (int i = 0; i < amount; i++) {
@@ -1184,20 +1175,20 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "settime") == 0) {
-        print("Uso: settime HH:MM:SS (formato 24 horas)\n", 0x0E);
+        print("Usage: settime HH:MM:SS (24-hour format)\n", 0x0E);
         return 1;
     }
     else if (strncmp(cmd_buf, "settime ", 8) == 0) {
         unsigned char hour, minute, second;
         if (!parse_time_string(&cmd_buf[8], &hour, &minute, &second)) {
-            print("settime: hora invalida. Usa HH:MM:SS entre 00:00:00 y 23:59:59.\n", 0x0C);
+            print("settime: invalid time. Use HH:MM:SS between 00:00:00 and 23:59:59.\n", 0x0C);
             return 1;
         }
 
         rtc_set_time(hour, minute, second);
         char datetime[20];
         get_datetime_string(datetime);
-        print("Hora RTC actualizada: ", 0x0A);
+        print("RTC time updated: ", 0x0A);
         print(&datetime[11], 0x0A);
         print("\n", 0x0F);
         return 0;
@@ -1210,22 +1201,22 @@ int parse_and_execute_single(char *cmd_buf) {
     else if (strncmp(cmd_buf, "calc", 4) == 0 &&
              (cmd_buf[4] == '\0' || cmd_buf[4] == ' ')) {
         if (cmd_buf[4] == '\0') {
-            print("Uso: calc <numero> <+|-|x|/> <numero>\n", 0x0E);
+            print("Usage: calc <number> <+|-|x|/> <number>\n", 0x0E);
             return 1;
         }
 
         int result;
         int status = calc_evaluate(&cmd_buf[5], &result);
         if (status == 1) {
-            print("Uso: calc <numero> <+|-|x|/> <numero>\n", 0x0E);
+            print("Usage: calc <number> <+|-|x|/> <number>\n", 0x0E);
             return 1;
         }
         if (status == 2) {
-            print("calc: no se puede dividir por cero.\n", 0x0C);
+            print("calc: cannot divide by zero.\n", 0x0C);
             return 1;
         }
         if (status == 3) {
-            print("calc: el resultado excede el rango de 32 bits.\n", 0x0C);
+            print("calc: result exceeds 32-bit range.\n", 0x0C);
             return 1;
         }
 
@@ -1239,16 +1230,16 @@ int parse_and_execute_single(char *cmd_buf) {
         unsigned int free_before = get_free_frame_count();
         unsigned int frame = allocate_physical_frame();
         if (!frame) {
-            print("memtest: no se pudo asignar una pagina fisica.\n", 0x0C);
+            print("memtest: could not allocate a physical page.\n", 0x0C);
             return 1;
         }
 
         if (!free_physical_frame(frame) || get_free_frame_count() != free_before) {
-            print("memtest: fallo al liberar la pagina fisica.\n", 0x0C);
+            print("memtest: failed to free the physical page.\n", 0x0C);
             return 1;
         }
 
-        print("memtest: asignacion y liberacion de pagina OK.\n", 0x0A);
+        print("memtest: page allocation and free OK.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "heaptest") == 0) {
@@ -1260,7 +1251,7 @@ int parse_and_execute_single(char *cmd_buf) {
             if (first) kfree(first);
             if (second) kfree(second);
             if (large) kfree(large);
-            print("heaptest: no se pudo asignar memoria.\n", 0x0C);
+            print("heaptest: could not allocate memory.\n", 0x0C);
             return 1;
         }
 
@@ -1278,11 +1269,11 @@ int parse_and_execute_single(char *cmd_buf) {
         int large_freed = kfree(large);
         if (!data_valid || !first_freed || !second_freed || !large_freed ||
             get_free_frame_count() != free_before) {
-            print("heaptest: fallo de asignacion, datos o liberacion multi-pagina.\n", 0x0C);
+            print("heaptest: allocation, data or multi-page free failed.\n", 0x0C);
             return 1;
         }
 
-        print("heaptest: bloques pequenos y asignacion multi-pagina OK.\n", 0x0A);
+        print("heaptest: small blocks and multi-page allocation OK.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "irqtest") == 0) {
@@ -1290,18 +1281,18 @@ int parse_and_execute_single(char *cmd_buf) {
         pit_sleep_ms(100);
         unsigned int elapsed = pit_get_ticks() - start;
         if (elapsed < 5) {
-            print("irqtest: el PIT no genero suficientes interrupciones.\n", 0x0C);
+            print("irqtest: PIT did not generate enough interrupts.\n", 0x0C);
             return 1;
         }
-        print("irqtest: IRQ0/PIT activo (", 0x0A);
+        print("irqtest: IRQ0/PIT active (", 0x0A);
         char tick_count[12];
         itoa((int)elapsed, tick_count);
         print(tick_count, 0x0A);
-        print(" ticks en 100 ms).\n", 0x0A);
+        print(" ticks in 100 ms).\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "faulttest") == 0) {
-        print("faulttest: provocando division por cero; el kernel se detendra.\n", 0x0C);
+        print("faulttest: triggering division by zero; the kernel will halt.\n", 0x0C);
         asm volatile (
             "xorl %%edx, %%edx\n\t"
             "movl $1, %%eax\n\t"
@@ -1318,13 +1309,13 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "poweroff") == 0) {
-        print("Apagando 1024OS...\n", 0x0C);
+        print("Shutting down 1024OS...\n", 0x0C);
         outw(0x604, 0x2000);
         outw(0x4004, 0x3400);
         outw(0xB004, 0x2000);
         outb(0x501, 0x31);
         outw(0x8900, 0x8900);
-        print("Sistema en estado halt\n", 0x0C);
+        print("System halted\n", 0x0C);
         halt();
         return 0;
     }
@@ -1357,31 +1348,21 @@ int parse_and_execute_single(char *cmd_buf) {
             print(ram_used_str, 0x0F); print(" MiB / ", 0x0F);
             print(ram_total_str, 0x0F); print(" MiB\n", 0x0F);
         } else {
-            print(" desconocida (sin mapa Multiboot)\n", 0x0C);
+            print(" unknown (no Multiboot map)\n", 0x0C);
         }
         if (fb_is_active()) {
             unsigned int fb_w = 0, fb_h = 0;
             unsigned char fb_bpp = 0;
             char num[12];
             fb_get_info(&fb_w, &fb_h, &fb_bpp);
-            print("Pantalla:      Framebuffer ", 0x0F);
+            print("Display:       Framebuffer ", 0x0F);
             itoa((int)fb_w, num); print(num, 0x0F); print("x", 0x0F);
             itoa((int)fb_h, num); print(num, 0x0F); print("x", 0x0F);
             itoa((int)fb_bpp, num); print(num, 0x0F); print("\n", 0x0F);
         } else {
-            print("Pantalla:      VGA Text Mode\n", 0x0F);
+            print("Display:       VGA Text Mode\n", 0x0F);
         }
         print("Arch:          i386 (x86)\n", 0x0F);
-        return 0;
-    }
-    else if (strcmp(cmd_buf, "credits") == 0) {
-        print("Hecho principalmente por: Andresqwq\n", 0x0B);
-	    print("Con ayuda de: ElmichiYT\n", 0x0B);
-        beep(50);
-        return 0;
-    }
-    else if (strcmp(cmd_buf, "whoami") == 0) {
-        print("root\n", 0x0F);
         return 0;
     }
     else if (strncmp(cmd_buf, "echo ", 5) == 0) {
@@ -1390,7 +1371,7 @@ int parse_and_execute_single(char *cmd_buf) {
         return 0;
     }
     else if (strcmp(cmd_buf, "echo") == 0) {
-        print("Uso: echo <mensaje>\n", 0x0E);
+        print("Usage: echo <message>\n", 0x0E);
         return 1;
     }
     else if (strcmp(cmd_buf, "uname") == 0) {
@@ -1400,7 +1381,79 @@ int parse_and_execute_single(char *cmd_buf) {
         return cmd_uname(&cmd_buf[6]);
     }
 
-    print("Comando desconocido: ", 0x0C);
+    else if (strncmp(cmd_buf, "which ", 6) == 0) {
+        const char *target = &cmd_buf[6];
+        const char *path_env = get_env_var("PATH");
+        if (!path_env || !*path_env) path_env = "/bin";
+        int found = 0;
+        while (*path_env) {
+            char full[64];
+            int fi = 0;
+            while (*path_env && *path_env != ':' && fi < 50) {
+                full[fi++] = *path_env++;
+            }
+            if (*path_env == ':') path_env++;
+            if (fi == 0) continue;
+            if (full[fi - 1] != '/') full[fi++] = '/';
+            for (int ti = 0; target[ti] && target[ti] != ' ' && fi < 63; ti++) {
+                full[fi++] = target[ti];
+            }
+            full[fi] = '\0';
+            Iso9660Entry entry;
+            if (iso9660_is_ready() && iso9660_find_file(full, &entry) > 0 && !(entry.flags & 0x02)) {
+                print(full, 0x0A);
+                print("\n", 0x07);
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            print(target, 0x0C);
+            print(": not found\n", 0x0C);
+            return 1;
+        }
+        return 0;
+    }
+    else if (strcmp(cmd_buf, "which") == 0) {
+        print("Usage: which <command>\n", 0x0E);
+        return 1;
+    }
+
+    if (iso9660_is_ready()) {
+        const char *path_env = get_env_var("PATH");
+        if (!path_env || !*path_env) path_env = "/bin";
+        while (*path_env) {
+            char bin_path[64];
+            int bi = 0;
+            while (*path_env && *path_env != ':' && bi < 50) {
+                bin_path[bi++] = *path_env++;
+            }
+            if (*path_env == ':') path_env++;
+            if (bi == 0) continue;
+            if (bin_path[bi - 1] != '/') bin_path[bi++] = '/';
+            for (int ci = 0; cmd_buf[ci] && cmd_buf[ci] != ' ' && bi < 63; ci++) {
+                bin_path[bi++] = cmd_buf[ci];
+            }
+            bin_path[bi] = '\0';
+            Iso9660Entry entry;
+            if (iso9660_find_file(bin_path, &entry) > 0 && !(entry.flags & 0x02) && entry.size > 0) {
+                unsigned char *buf = (unsigned char *)kmalloc(entry.size);
+                if (buf) {
+                    unsigned int off = 0;
+                    while (off < entry.size) {
+                        int n = iso9660_read_file(&entry, off, buf + off, entry.size - off);
+                        if (n <= 0) break;
+                        off += (unsigned int)n;
+                    }
+                    int ret = elf_load_and_run(buf, off);
+                    kfree(buf);
+                    return ret;
+                }
+            }
+        }
+    }
+
+    print("Unknown command: ", 0x0C);
     print(cmd_buf, 0x0C);
     print("\n", 0x0C);
     return 1;

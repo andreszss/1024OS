@@ -1,4 +1,3 @@
-#include <sys/desktop.h>
 #include <sys/vga.h>
 #include <sys/fb.h>
 #include <sys/mouse.h>
@@ -777,7 +776,7 @@ static int desktop_handle_key(unsigned char scancode, int extended,
     return redraw;
 }
 
-void desktop_run(void) {
+int _start(void) {
     for (int i = 0; i < DESKTOP_WINDOW_COUNT; i++) {
         windows[i].open = 0;
         windows[i].minimized = 0;
@@ -877,4 +876,5 @@ void desktop_run(void) {
     desktop_restore_palette();
     if (fb_is_active()) clear_screen();
     else vga_exit_to_text();
+    return 0;
 }

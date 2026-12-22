@@ -349,7 +349,7 @@ void command_history_cancel_navigation(void) {
 
 void command_history_print(void) {
     if (command_history_count == 0) {
-        print("(historial vacio)\n", 0x07);
+        print("(empty history)\n", 0x07);
         return;
     }
     for (unsigned int i = 0; i < command_history_count; i++) {

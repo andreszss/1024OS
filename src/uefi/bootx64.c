@@ -595,7 +595,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     UINTN boot_info_pages = 4;
     status = alloc_safe_low_pages(bs, boot_info_pages, kmin, kmax, &boot_info_addr);
     if (EFI_ERROR(status)) {
-        con_puts(st, u"Error: sin memoria para MultibootInfo\r\n");
+        con_puts(st, u"Error: out of memory for MultibootInfo\r\n");
         serial_puts("[uefi] failed to alloc boot_info\n");
         for (;;) asm volatile ("hlt");
     }
@@ -607,7 +607,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     EFI_PHYSICAL_ADDRESS tramp_addr = 0;
     status = alloc_safe_low_pages(bs, 1, kmin, kmax, &tramp_addr);
     if (EFI_ERROR(status)) {
-        con_puts(st, u"Error: sin memoria para trampoline\r\n");
+        con_puts(st, u"Error: out of memory for trampoline\r\n");
         serial_puts("[uefi] failed to alloc trampoline\n");
         for (;;) asm volatile ("hlt");
     }
@@ -622,7 +622,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     UINT8 *efi_mmap = NULL;
     status = bs->AllocatePool(EfiLoaderData, mmap_buf_size, (void **)&efi_mmap);
     if (EFI_ERROR(status) || !efi_mmap) {
-        con_puts(st, u"Error: sin memoria para mapa UEFI\r\n");
+        con_puts(st, u"Error: out of memory for UEFI memory map\r\n");
         serial_puts("[uefi] failed to alloc efi_mmap\n");
         for (;;) asm volatile ("hlt");
     }

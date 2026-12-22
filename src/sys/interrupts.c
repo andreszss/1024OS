@@ -166,30 +166,30 @@ void pit_sleep_ms(unsigned int milliseconds) {
 
 static const char *exception_name(unsigned int vector) {
     switch (vector) {
-        case 0: return "Division por cero";
-        case 1: return "Depuracion";
-        case 2: return "Interrupcion no enmascarable";
+        case 0: return "Division by zero";
+        case 1: return "Debug";
+        case 2: return "Non-maskable interrupt";
         case 3: return "Breakpoint";
         case 4: return "Overflow";
-        case 5: return "Limite excedido";
-        case 6: return "Opcode invalido";
-        case 7: return "Dispositivo no disponible";
-        case 8: return "Doble fallo";
-        case 9: return "Segmento de coprocesador";
-        case 10: return "TSS invalida";
-        case 11: return "Segmento no presente";
-        case 12: return "Fallo de pila";
-        case 13: return "Proteccion general";
-        case 14: return "Fallo de pagina";
-        case 16: return "Fallo x87";
-        case 17: return "Verificacion de alineacion";
+        case 5: return "Bound range exceeded";
+        case 6: return "Invalid opcode";
+        case 7: return "Device not available";
+        case 8: return "Double fault";
+        case 9: return "Coprocessor segment";
+        case 10: return "Invalid TSS";
+        case 11: return "Segment not present";
+        case 12: return "Stack fault";
+        case 13: return "General protection";
+        case 14: return "Page fault";
+        case 16: return "x87 fault";
+        case 17: return "Alignment check";
         case 18: return "Machine check";
-        case 19: return "Fallo SIMD";
-        case 20: return "Excepcion de virtualizacion";
-        case 21: return "Proteccion de control";
-        case 29: return "Excepcion VMM";
-        case 30: return "Excepcion de seguridad";
-        default: return "Excepcion reservada";
+        case 19: return "SIMD fault";
+        case 20: return "Virtualization exception";
+        case 21: return "Control protection";
+        case 29: return "VMM exception";
+        case 30: return "Security exception";
+        default: return "Reserved exception";
     }
 }
 
@@ -217,7 +217,7 @@ void exception_handler(unsigned int vector, unsigned int error_code) {
     print("  Error: ", 0x0F);
     itoa((int)error_code, number);
     print(number, 0x0F);
-    print("\nRegistro completo en puerto serie COM1.\n", 0x0F);
+    print("\nFull log on serial port COM1.\n", 0x0F);
 
     for (;;) asm volatile ("hlt");
 }

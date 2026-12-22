@@ -52,9 +52,9 @@ endif
 
 all: $(ISO)
 ifeq ($(OS),Windows_NT)
-	@echo "-> iso generada correctamente (BIOS + UEFI)"
+	@echo "-> iso generated successfully (BIOS + UEFI)"
 else
-	@echo "-> iso generada correctamente (BIOS + UEFI)"
+	@echo "-> iso generated successfully (BIOS + UEFI)"
 endif
 
 run: $(ISO)
@@ -65,12 +65,12 @@ debug: $(ISO)
 
 ifneq ($(OS),Windows_NT)
 run-uefi: $(ISO)
-	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
+	@test -n "$(OVMF_CODE)" || (echo "Error: OVMF_CODE not found. Set OVMF_CODE=/path/to/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 		-cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none
 
 debug-uefi: $(ISO)
-	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
+	@test -n "$(OVMF_CODE)" || (echo "Error: OVMF_CODE not found. Set OVMF_CODE=/path/to/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 		-cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
 endif
@@ -107,16 +107,31 @@ endif
 $(EFI_IMG): $(EFI_BIN) $(KERNEL_IMAGE) src/uefi/make_fat.py
 	python3 src/uefi/make_fat.py $(EFI_BIN) $(KERNEL_IMAGE) $(EFI_IMG)
 
+KERNEL_SYMS = .kernel.syms
+BIN_PROGS = $(ISO_DIR)/bin/hello $(ISO_DIR)/bin/whoami $(ISO_DIR)/bin/credits \
+            $(ISO_DIR)/bin/arch $(ISO_DIR)/bin/id $(ISO_DIR)/bin/tetris \
+            $(ISO_DIR)/bin/desktop
+BIN_LDS ?= src/bin/bin.lds
+
+$(KERNEL_SYMS): $(KERNEL_IMAGE)
+	nm -g --defined-only $(KERNEL_IMAGE) | awk '$$2 ~ /^[TtDdBbRrCc]$$/ && $$3 != "_start" {print "--defsym " $$3 "=0x" $$1}' > $@
+
+$(ISO_DIR)/bin/desktop: BIN_LDS = src/bin/desktop.lds
+
+$(ISO_DIR)/bin/%: src/bin/%.c src/bin/bin.lds src/bin/desktop.lds $(KERNEL_SYMS)
+	mkdir -p $(ISO_DIR)/bin
+	$(CC) $(CFLAGS) -nostdlib -no-pie -Wl,-T,$(BIN_LDS) -Wl,@$(KERNEL_SYMS) $< -o $@
+
 $(ISO_DIR)/boot.bin: src/bios/boot_bios.asm
 	mkdir -p $(ISO_DIR)
 	nasm -f bin $< -o $@
 
-$(ISO): $(ISO_DEPS) $(ISO_DIR)/boot.bin
+$(ISO): $(ISO_DEPS) $(ISO_DIR)/boot.bin $(BIN_PROGS)
 	rm -f $(ISO)
 	xorriso -as mkisofs -o $(ISO) $(ISO_BOOT_ARGS) $(ISO_DIR)
 
 clean:
-	rm -f src/*.o src/sys/*.o src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) test_host
+	rm -f src/*.o src/sys/*.o src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) test_host $(KERNEL_SYMS)
 
 test: tests/test_host.c src/sys/ramfs.c
 	gcc -Wall -Wextra -Isrc tests/test_host.c -o test_host

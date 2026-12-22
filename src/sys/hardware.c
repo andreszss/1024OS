@@ -3,7 +3,7 @@
 #include <sys/variables.h>
 #include <sys/memory.h>
 
-// obtener nombre real del procesador
+// get the real processor name
 void get_cpu_name(char *buffer) {
     unsigned int eax;
     
@@ -22,7 +22,7 @@ void get_cpu_name(char *buffer) {
     }
 }
 
-// enteros a texto para impresión rapida sin printf
+// integers to text for fast printing without printf
 void itoa(int n, char *str) {
     unsigned int magnitude = (unsigned int)n;
     int i = 0;
@@ -49,7 +49,7 @@ void itoa(int n, char *str) {
     }
 }
 
-// uptime calculado con el reloj de tiempo real (RTC / CMOS)
+// uptime computed from the real-time clock (RTC / CMOS)
 static unsigned int boot_time = 0;
 static int boot_time_valid = 0;
 
@@ -62,7 +62,7 @@ static unsigned char rtc_read(unsigned char reg) {
 }
 
 static int rtc_updating(void) {
-    return rtc_read(0x0A) & 0x80;   // bit 7 = actualizacion en curso
+    return rtc_read(0x0A) & 0x80;   // bit 7 = update in progress
 }
 
 static unsigned char bcd_to_bin(unsigned char v) {
@@ -196,7 +196,7 @@ int parse_time_string(const char *time, unsigned char *hour,
     return *hour < 24 && *minute < 60 && *second < 60;
 }
 
-// dias desde 1970-01-01 (algoritmo days_from_civil, sin librerias)
+// days since 1970-01-01 (days_from_civil algorithm, no libraries)
 static unsigned int days_from_civil(int y, int m, int d) {
     y -= (m <= 2);
     int era = y / 400;
@@ -206,7 +206,7 @@ static unsigned int days_from_civil(int y, int m, int d) {
     return era * 146097 + doe - 719468;
 }
 
-// segundos desde 1970 segun el RTC (solo importa la diferencia)
+// seconds since 1970 according to the RTC (only the difference matters)
 static unsigned int rtc_seconds_now(void) {
     struct rtc_time now;
     rtc_read_current(&now);
@@ -214,7 +214,7 @@ static unsigned int rtc_seconds_now(void) {
     return days * 86400u + now.hour * 3600u + now.min * 60u + now.sec;
 }
 
-// llamar una vez al inicio de kernel_main()
+// call once at the start of kernel_main()
 void uptime_init(void) {
     boot_time = rtc_seconds_now();
     boot_time_valid = 1;
@@ -228,7 +228,7 @@ static void uptime_append(char *buffer, int *idx, unsigned int n, char suffix, i
     if (!last) buffer[(*idx)++] = ' ';
 }
 
-// buffer: minimo 20 bytes
+// buffer: minimum 20 bytes
 void get_uptime_string(char *buffer) {
     if (!boot_time_valid) uptime_init();
 

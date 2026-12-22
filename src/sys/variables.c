@@ -34,7 +34,9 @@ void init_env_variables(void) {
     strcpy(env_vars[4].name, "PS1");
     strcpy(env_vars[4].value, "\\w -> ");
 
-    env_var_count = 5;
+    env_var_count = 6;
+    strcpy(env_vars[5].name, "PATH");
+    strcpy(env_vars[5].value, "/bin");
 }
 
 const char* get_env_var(const char *name) {
@@ -103,7 +105,7 @@ void expand_variables(const char *input, char *output) {
 }
 
 void print_variables_help(void) {
-    print("Variables de entorno disponibles:\n", 0x0A);
+    print("Available environment variables:\n", 0x0A);
     for (int i = 0; i < env_var_count; i++) {
         print("  $", 0x0B);
         print(env_vars[i].name, 0x0B);
@@ -111,5 +113,5 @@ void print_variables_help(void) {
         print(env_vars[i].value, 0x0F);
         print("\n", 0x07);
     }
-    print("\nPuedes usar VAR=valor o export VAR=valor; ejemplo: export PS1=\\w\\$ \n", 0x0E);
+    print("\nYou can use VAR=value or export VAR=value; example: export PS1=\\w\\$ \n", 0x0E);
 }

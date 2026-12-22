@@ -171,7 +171,7 @@ int nano_run(const char *filename) {
     }
     for (unsigned int i = 0; filename[i]; i++) {
         if (filename[i] == ' ' || filename[i] == '\t') {
-            print("nano: usa una ruta sin espacios.\n", 0x0C);
+            print("nano: use a path without spaces.\n", 0x0C);
             return 1;
         }
     }

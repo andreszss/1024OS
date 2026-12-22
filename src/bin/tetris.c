@@ -1,4 +1,3 @@
-#include <sys/tetris.h>
 #include <sys/fb.h>
 #include <sys/functions.h>
 #include <sys/hardware.h>
@@ -207,7 +206,7 @@ static void hard_drop_piece(void) {
     lock_piece();
 }
 
-int tetris_run(void) {
+int _start(void) {
     for (int y = 0; y < TETRIS_HEIGHT; y++) {
         for (int x = 0; x < TETRIS_WIDTH; x++) board[y][x] = 0;
     }

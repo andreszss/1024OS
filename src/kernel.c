@@ -110,17 +110,17 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
         itoa((int)fb_bpp, num); print(num, 0x0F); print("\n", 0x0F);
         klog_write("[boot] linear framebuffer active\n");
     }
-    print("init: iniciando\n", 0x0F);
-    print("init: pantalla limpiada\n", 0x0F);
-    print("Bienvenido a ", 0x0F); print("1024OS", 0x0A); print("!\n", 0x0F);
+    print("init: starting\n", 0x0F);
+    print("init: screen cleared\n", 0x0F);
+    print("Welcome to ", 0x0F); print("1024OS", 0x0A); print("!\n", 0x0F);
     interrupts_initialize();
     mouse_init();
     klog_write("[boot] IDT/PIC interrupts initialized\n");
     if (iso9660_initialize()) {
-        print("init: ISO9660 listo (solo lectura)\n", 0x0A);
+        print("init: ISO9660 ready (read-only)\n", 0x0A);
         klog_write("[boot] ISO9660 ready (read-only)\n");
     } else {
-        print("init: CD-ROM ISO9660 no disponible\n", 0x0E);
+        print("init: CD-ROM ISO9660 not available\n", 0x0E);
         klog_write("[boot] ISO9660 not available\n");
     }
     print_prompt();
