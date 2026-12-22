@@ -21,10 +21,185 @@
 #include <sys/vfs.h>
 #include <sys/vga.h>
 #include <sys/desktop.h>
+#include <sys/nano.h>
 #include <sys/fb.h>
 #include <sys/sysrecurses.h>
 
 int last_exit_status = 0;
+
+#define COMMAND_ALIAS_LIMIT 8
+#define COMMAND_ALIAS_NAME_SIZE 24
+#define COMMAND_ALIAS_VALUE_SIZE 96
+#define COMMAND_BUFFER_SIZE 128
+
+typedef struct {
+    char name[COMMAND_ALIAS_NAME_SIZE];
+    char value[COMMAND_ALIAS_VALUE_SIZE];
+} CommandAlias;
+
+static CommandAlias command_aliases[COMMAND_ALIAS_LIMIT];
+static int command_alias_count;
+static int command_alias_expansion_depth;
+
+static int command_alias_name_valid(const char *name) {
+    if (!name || !*name) return 0;
+    for (unsigned int i = 0; name[i]; i++) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              c == '_' || (i > 0 && c >= '0' && c <= '9'))) return 0;
+    }
+    return 1;
+}
+
+static int command_alias_find(const char *name) {
+    for (int i = 0; i < command_alias_count; i++) {
+        if (strcmp(command_aliases[i].name, name) == 0) return i;
+    }
+    return -1;
+}
+
+static void command_alias_print(const CommandAlias *alias) {
+    print("alias ", 0x0B);
+    print(alias->name, 0x0F);
+    print("='", 0x07);
+    print(alias->value, 0x0F);
+    print("'\n", 0x07);
+}
+
+static int command_alias_set(char *arguments) {
+    trim(arguments);
+    if (!*arguments || strcmp(arguments, "-p") == 0) {
+        for (int i = 0; i < command_alias_count; i++) {
+            command_alias_print(&command_aliases[i]);
+        }
+        return 0;
+    }
+
+    char *equals = arguments;
+    while (*equals && *equals != '=') equals++;
+    if (!*equals) {
+        int index = command_alias_find(arguments);
+        if (index < 0) {
+            print("alias: no existe ese alias.\n", 0x0C);
+            return 1;
+        }
+        command_alias_print(&command_aliases[index]);
+        return 0;
+    }
+
+    *equals = '\0';
+    trim(arguments);
+    char *value = equals + 1;
+    trim(value);
+    unsigned int name_length = 0;
+    unsigned int value_length = 0;
+    while (arguments[name_length]) name_length++;
+    while (value[value_length]) value_length++;
+
+    if (!command_alias_name_valid(arguments) ||
+        name_length >= COMMAND_ALIAS_NAME_SIZE) {
+        print("Uso: alias nombre='comando'\n", 0x0E);
+        return 1;
+    }
+
+    if (value_length >= 2 && (value[0] == '\'' || value[0] == '"')) {
+        char quote = value[0];
+        if (value[value_length - 1] != quote) {
+            print("alias: comillas sin cerrar.\n", 0x0C);
+            return 1;
+        }
+        value[value_length - 1] = '\0';
+        value++;
+        value_length -= 2;
+    } else if (value_length && (value[0] == '\'' || value[0] == '"')) {
+        print("alias: comillas sin cerrar.\n", 0x0C);
+        return 1;
+    }
+
+    if (value_length >= COMMAND_ALIAS_VALUE_SIZE) {
+        print("alias: comando demasiado largo.\n", 0x0C);
+        return 1;
+    }
+    int index = command_alias_find(arguments);
+    if (index < 0) {
+        if (command_alias_count >= COMMAND_ALIAS_LIMIT) {
+            print("alias: limite de alias alcanzado.\n", 0x0C);
+            return 1;
+        }
+        index = command_alias_count++;
+    }
+    strcpy(command_aliases[index].name, arguments);
+    strcpy(command_aliases[index].value, value);
+    return 0;
+}
+
+static int command_alias_remove(const char *name) {
+    if (strcmp(name, "-a") == 0) {
+        command_alias_count = 0;
+        return 0;
+    }
+    if (!command_alias_name_valid(name)) {
+        print("Uso: unalias nombre\n", 0x0E);
+        return 1;
+    }
+    int index = command_alias_find(name);
+    if (index < 0) {
+        print("unalias: no existe ese alias.\n", 0x0C);
+        return 1;
+    }
+    for (int i = index; i < command_alias_count - 1; i++) {
+        strcpy(command_aliases[i].name, command_aliases[i + 1].name);
+        strcpy(command_aliases[i].value, command_aliases[i + 1].value);
+    }
+    command_alias_count--;
+    return 0;
+}
+
+static int command_alias_expand(char *command) {
+    unsigned int name_length = 0;
+    while (command[name_length] && command[name_length] != ' ') name_length++;
+    if (!name_length || name_length >= COMMAND_ALIAS_NAME_SIZE) return 0;
+
+    char name[COMMAND_ALIAS_NAME_SIZE];
+    for (unsigned int i = 0; i < name_length; i++) name[i] = command[i];
+    name[name_length] = '\0';
+    int index = command_alias_find(name);
+    if (index < 0) return -1;
+
+    if (command_alias_expansion_depth >= COMMAND_ALIAS_LIMIT) {
+        print("alias: expansion circular o demasiado profunda.\n", 0x0C);
+        return -2;
+    }
+
+    char expanded[COMMAND_BUFFER_SIZE];
+    unsigned int output_length = 0;
+    for (unsigned int i = 0; command_aliases[index].value[i]; i++) {
+        if (output_length + 1 >= sizeof(expanded)) {
+            print("alias: comando expandido demasiado largo.\n", 0x0C);
+            return -2;
+        }
+        expanded[output_length++] = command_aliases[index].value[i];
+    }
+    if (command[name_length]) {
+        if (output_length + 1 >= sizeof(expanded)) {
+            print("alias: comando expandido demasiado largo.\n", 0x0C);
+            return -2;
+        }
+        expanded[output_length++] = ' ';
+        for (unsigned int i = name_length + 1; command[i]; i++) {
+            if (output_length + 1 >= sizeof(expanded)) {
+                print("alias: comando expandido demasiado largo.\n", 0x0C);
+                return -1;
+            }
+            expanded[output_length++] = command[i];
+        }
+    }
+    expanded[output_length] = '\0';
+    command_alias_expansion_depth++;
+    int result = parse_and_execute_single(expanded);
+    command_alias_expansion_depth--;
+    return result;
+}
 
 static int command_resolve_ramfs_path(const char *path, char *resolved) {
     return vfs_resolve_ramfs_path(path, resolved, RAMFS_NAME_LEN);
@@ -283,6 +458,29 @@ int parse_and_execute_single(char *cmd_buf) {
     trim(cmd_buf);
     if (cmd_buf[0] == '\0') return 0;
 
+    if (strcmp(cmd_buf, "alias") == 0) return command_alias_set(cmd_buf + 5);
+    if (strncmp(cmd_buf, "alias ", 6) == 0) return command_alias_set(cmd_buf + 6);
+    if (strcmp(cmd_buf, "unalias") == 0) {
+        print("Uso: unalias nombre\n", 0x0E);
+        return 1;
+    }
+    if (strncmp(cmd_buf, "unalias ", 8) == 0) {
+        char *name = cmd_buf + 8;
+        trim(name);
+        if (strcmp(name, "-a") == 0) return command_alias_remove(name);
+        for (unsigned int i = 0; name[i]; i++) {
+            if (name[i] == ' ') {
+                print("Uso: unalias nombre\n", 0x0E);
+                return 1;
+            }
+        }
+        return command_alias_remove(name);
+    }
+
+    int expansion_result = command_alias_expand(cmd_buf);
+    if (expansion_result >= 0) return expansion_result;
+    if (expansion_result == -2) return 1;
+
     for (int i = 0; cmd_buf[i] != '\0'; i++) {
         if (cmd_buf[i] == '|') {
             cmd_buf[i] = '\0';
@@ -446,6 +644,8 @@ int parse_and_execute_single(char *cmd_buf) {
         if (pager_print_line("Sistema y shell:\n", 0x0A, &lines)) return 0;
         if (pager_print_line("  clear / Ctrl+L    limpia la pantalla.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  history           muestra el historial de comandos.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  nano <archivo>    edita archivos de /ram.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  alias / unalias   crea, lista o elimina alias de shell.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  ps / spawn / kill gestiona tareas del kernel.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  lsblk             lista dispositivos de bloques.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  loadkeys <us|es>  cambia distribucion de teclado.\n", 0x0F, &lines)) return 0;
@@ -589,6 +789,12 @@ int parse_and_execute_single(char *cmd_buf) {
     else if (strcmp(cmd_buf, "ramls") == 0) {
         ramfs_ls();
         return 0;
+    }
+    else if (strcmp(cmd_buf, "nano") == 0) {
+        return nano_run("");
+    }
+    else if (strncmp(cmd_buf, "nano ", 5) == 0) {
+        return nano_run(cmd_buf + 5);
     }
     else if (strcmp(cmd_buf, "touch") == 0) {
         print("Uso: touch <archivo>\n", 0x0E);

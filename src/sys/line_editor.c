@@ -220,7 +220,7 @@ static void vfs_autocomplete_visitor(const char *name, int is_dir, void *context
 
 void line_editor_autocomplete(void) {
     static const char *const commands[] = {
-        "beep", "cat", "cd", "clear", "date", "dmesg", "echo", "env",
+        "beep", "cat", "cd", "clear", "date", "dmesg", "echo", "env", "nano",
         "halt", "heaptest", "help", "log", "ls", "mem", "memtest",
         "pwd", "reboot", "setdate", "shutdown", "uname", "uptime"
     };
