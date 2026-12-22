@@ -28,7 +28,8 @@ ASM_FORMAT = win32
 CFLAGS += -mno-stack-arg-probe
 define LINK_KERNEL
 	ld -m i386pe --image-base 0x100000 -T src/linker.ld $(OBJS) -o temp.elf
-	objcopy -O elf32-i386 temp.elf $(KERNEL_IMAGE)
+	objcopy --change-section-vma .text=0x100000 --change-section-lma .text=0x100000 \
+		-O elf32-i386 temp.elf $(KERNEL_IMAGE)
 	rm -f temp.elf
 endef
 ISO_DEPS = $(KERNEL_IMAGE)
