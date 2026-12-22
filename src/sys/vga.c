@@ -106,6 +106,11 @@ void vga_put_pixel(int x, int y, unsigned char color) {
     vga_fb[y * VGA_WIDTH + x] = color;
 }
 
+void vga_xor_pixel(int x, int y, unsigned char mask) {
+    if (x < 0 || x >= VGA_WIDTH || y < 0 || y >= VGA_HEIGHT) return;
+    vga_fb[y * VGA_WIDTH + x] ^= mask;
+}
+
 void vga_fill_rect(int x, int y, int w, int h, unsigned char color) {
     for (int dy = 0; dy < h; dy++) {
         for (int dx = 0; dx < w; dx++) {

@@ -223,13 +223,10 @@ static void draw_taskbar(void) {
     vga_draw_string(276, 188, "1024", 1);
 }
 
-static void draw_pointer(void) {
+static void draw_pointer_at(int x, int y) {
     for (int row = 0; row < 9; row++) {
         for (int col = 0; col <= row / 2; col++) {
-            vga_put_pixel(pointer_x + col, pointer_y + row, 0);
-            if (col > 0 && row < 7) {
-                vga_put_pixel(pointer_x + col, pointer_y + row, 15);
-            }
+            vga_xor_pixel(x + col, y + row, 0x0F);
         }
     }
 }
@@ -247,7 +244,6 @@ static void desktop_draw(void) {
     }
     draw_taskbar();
     if (start_menu_open) draw_start_menu();
-    draw_pointer();
 }
 
 static int window_at(int x, int y) {
@@ -357,15 +353,20 @@ static void desktop_cycle_window(void) {
     }
 }
 
-static void desktop_handle_key(unsigned char scancode, int *running) {
+static int desktop_handle_key(unsigned char scancode, int *running) {
+    int redraw = 0;
     if (scancode == 0x01 || scancode == 0x10) {
         *running = 0;
     } else if (scancode == 0x0F) {
+        int previous_active = active_window;
         desktop_cycle_window();
+        redraw = active_window != previous_active;
     } else if (scancode == 0x32 && active_window >= 0) {
         window_minimize(active_window);
+        redraw = 1;
     } else if (scancode == 0x1C) {
         desktop_click(pointer_x, pointer_y);
+        redraw = 1;
     } else if (scancode == 0x48) {
         pointer_y -= 5;
     } else if (scancode == 0x50) {
@@ -380,6 +381,7 @@ static void desktop_handle_key(unsigned char scancode, int *running) {
     if (pointer_x >= VGA_WIDTH) pointer_x = VGA_WIDTH - 1;
     if (pointer_y < 0) pointer_y = 0;
     if (pointer_y >= DESKTOP_TASKBAR_Y) pointer_y = DESKTOP_TASKBAR_Y - 1;
+    return redraw;
 }
 
 void desktop_test(void) {
@@ -400,7 +402,12 @@ void desktop_test(void) {
     vga_enter_mode13h();
     int running = 1;
     int extended_scancode = 0;
+    int drawn_pointer_x = pointer_x;
+    int drawn_pointer_y = pointer_y;
+    desktop_draw();
+    draw_pointer_at(drawn_pointer_x, drawn_pointer_y);
     while (running) {
+        int redraw = 0;
         int mouse_x;
         int mouse_y;
         unsigned char buttons;
@@ -410,10 +417,13 @@ void desktop_test(void) {
 
         if ((buttons & 1) && !(previous_buttons & 1)) {
             desktop_click(pointer_x, pointer_y);
+            redraw = 1;
         } else if ((buttons & 1) && dragging_window >= 0) {
             DesktopWindow *window = &windows[dragging_window];
-            window->x += pointer_x - previous_mouse_x;
-            window->y += pointer_y - previous_mouse_y;
+            int delta_x = pointer_x - previous_mouse_x;
+            int delta_y = pointer_y - previous_mouse_y;
+            window->x += delta_x;
+            window->y += delta_y;
             if (window->x < 0) window->x = 0;
             if (window->x + window->width > VGA_WIDTH) {
                 window->x = VGA_WIDTH - window->width;
@@ -422,6 +432,7 @@ void desktop_test(void) {
             if (window->y + window->height > DESKTOP_TASKBAR_Y) {
                 window->y = DESKTOP_TASKBAR_Y - window->height;
             }
+            redraw = delta_x != 0 || delta_y != 0;
         } else if (!(buttons & 1)) {
             dragging_window = -1;
         }
@@ -440,12 +451,23 @@ void desktop_test(void) {
                 if (scancode & 0x80) continue;
             }
             if (!(scancode & 0x80)) {
-                desktop_handle_key(scancode, &running);
+                if (desktop_handle_key(scancode, &running)) redraw = 1;
             }
         }
 
-        desktop_draw();
-        if (running) pit_sleep_ms(16);
+        if (redraw) {
+            draw_pointer_at(drawn_pointer_x, drawn_pointer_y);
+            desktop_draw();
+            draw_pointer_at(pointer_x, pointer_y);
+            drawn_pointer_x = pointer_x;
+            drawn_pointer_y = pointer_y;
+        } else if (pointer_x != drawn_pointer_x || pointer_y != drawn_pointer_y) {
+            draw_pointer_at(drawn_pointer_x, drawn_pointer_y);
+            draw_pointer_at(pointer_x, pointer_y);
+            drawn_pointer_x = pointer_x;
+            drawn_pointer_y = pointer_y;
+        }
+        if (running) pit_sleep_ms(10);
     }
 
     vga_exit_to_text();
