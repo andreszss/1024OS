@@ -129,7 +129,7 @@ $(ISO): $(ISO_DEPS) $(ISO_DIR)/boot.bin $(BIN_PROGS)
 	xorriso -as mkisofs -o $(ISO) $(ISO_BOOT_ARGS) $(ISO_DIR)
 
 clean:
-	rm -f $(OBJS) src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) $(BIN_PROGS) test_host $(KERNEL_SYMS)
+	rm -f $(OBJS) src/uefi/*.o $(EFI_ELF) $(EFI_BIN) $(EFI_IMG) temp.elf $(ISO) $(KERNEL_IMAGE) $(BIN_PROGS) $(ISO_DIR)/boot.bin test_host $(KERNEL_SYMS)
 
 test: tests/test_host.c src/fs/ramfs.c src/lib/variables.c
 	gcc -Wall -Wextra -fno-builtin -Isrc tests/test_host.c -o test_host
