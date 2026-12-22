@@ -166,7 +166,7 @@ static void nano_move_vertical(int direction) {
 
 int nano_run(const char *filename) {
     if (!filename || !*filename) {
-        print("Uso: nano <archivo>\n", 0x0E);
+        print("Usage: nano <file>\n", 0x0E);
         return 1;
     }
     for (unsigned int i = 0; filename[i]; i++) {
@@ -177,7 +177,7 @@ int nano_run(const char *filename) {
     }
     if (vfs_resolve_ramfs_path(filename, nano_path, sizeof(nano_path)) != 0 ||
         !*nano_path) {
-        print("nano: solo se pueden editar archivos en ramfs.\n", 0x0C);
+        print("nano: only ramfs files can be edited.\n", 0x0C);
         return 1;
     }
 
@@ -186,7 +186,7 @@ int nano_run(const char *filename) {
     if (ramfs_read_file(nano_path, nano_buffer, sizeof(nano_buffer),
                         &loaded_size) != 0) {
         if (created) ramfs_rm(nano_path);
-        print("nano: archivo no disponible o supera 1023 bytes.\n", 0x0C);
+        print("nano: file unavailable or exceeds 1023 bytes.\n", 0x0C);
         return 1;
     }
 

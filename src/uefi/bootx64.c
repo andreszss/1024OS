@@ -139,6 +139,105 @@ static void con_puts(EFI_SYSTEM_TABLE *st, const CHAR16 *s) {
     }
 }
 
+static void con_put_dec(EFI_SYSTEM_TABLE *st, UINTN val) {
+    CHAR16 buf[24];
+    int i = 0;
+    if (val == 0) {
+        con_puts(st, u"0");
+        return;
+    }
+    while (val > 0 && i < 23) {
+        buf[i++] = (CHAR16)(u'0' + (val % 10));
+        val /= 10;
+    }
+    CHAR16 out[24];
+    int j = 0;
+    while (i > 0) {
+        out[j++] = buf[--i];
+    }
+    out[j] = 0;
+    con_puts(st, out);
+}
+
+static int uefi_streq(const CHAR16 *a, const CHAR16 *b) {
+    while (*a && *b) {
+        if (*a != *b) return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+typedef struct {
+    UINT16 ScanCode;
+    CHAR16 UnicodeChar;
+} UefiInputKey;
+
+typedef struct UefiTextIn {
+    void *Reset;
+    EFI_STATUS (__attribute__((ms_abi)) *ReadKeyStroke)(struct UefiTextIn *This, UefiInputKey *Key);
+    void *WaitForKey;
+} UefiTextIn;
+
+static void uefi_boot_countdown(EFI_SYSTEM_TABLE *st, EFI_BOOT_SERVICES *bs) {
+    UefiTextIn *con_in = st ? (UefiTextIn *)st->ConIn : NULL;
+    if (!st || !con_in || !con_in->ReadKeyStroke || !bs || !bs->Stall) {
+        return;
+    }
+    con_puts(st, u"Hit [Enter] to boot, or any other key for prompt.\r\nBooting in ");
+    UefiInputKey key;
+    for (int sec = 5; sec >= 1; sec--) {
+        CHAR16 d[2] = {(CHAR16)(u'0' + sec), 0};
+        con_puts(st, d);
+        con_puts(st, u"... ");
+        for (int t = 0; t < 10; t++) {
+            if (con_in->ReadKeyStroke(con_in, &key) == EFI_SUCCESS) {
+                if (key.UnicodeChar == u'\r' || key.UnicodeChar == u'\n') {
+                    con_puts(st, u"\r\n");
+                    return;
+                }
+                con_puts(st, u"\r\n\r\nType 'help' for commands, 'boot' to start.\r\n");
+                CHAR16 cmd[32];
+                for (;;) {
+                    con_puts(st, u"OK ");
+                    int len = 0;
+                    for (;;) {
+                        while (con_in->ReadKeyStroke(con_in, &key) != EFI_SUCCESS) {
+                            bs->Stall(10000);
+                        }
+                        if (key.UnicodeChar == u'\r' || key.UnicodeChar == u'\n') {
+                            con_puts(st, u"\r\n");
+                            cmd[len] = 0;
+                            break;
+                        } else if (key.UnicodeChar == 8) {
+                            if (len > 0) {
+                                len--;
+                                con_puts(st, u"\b \b");
+                            }
+                        } else if (key.UnicodeChar >= 32 && len < 30) {
+                            cmd[len++] = key.UnicodeChar;
+                            CHAR16 ch[2] = {key.UnicodeChar, 0};
+                            con_puts(st, ch);
+                        }
+                    }
+                    if (len == 0) continue;
+                    if (uefi_streq(cmd, u"boot")) return;
+                    if (uefi_streq(cmd, u"help") || uefi_streq(cmd, u"?")) {
+                        con_puts(st, u"Commands: boot, help, reboot\r\n");
+                    } else if (uefi_streq(cmd, u"reboot")) {
+                        outb(0x64, 0xFE);
+                        for (;;) asm volatile ("hlt");
+                    } else {
+                        con_puts(st, u"Unknown command\r\n");
+                    }
+                }
+            }
+            bs->Stall(100000);
+        }
+    }
+    con_puts(st, u"\r\n");
+}
+
 static void mem_copy(void *dst, const void *src, UINTN len) {
     volatile UINT8 *d = (volatile UINT8 *)dst;
     const volatile UINT8 *s = (const volatile UINT8 *)src;
@@ -453,23 +552,33 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     EFI_BOOT_SERVICES *bs = st->BootServices;
     bs->SetWatchdogTimer(0, 0, 0, NULL);
 
-    con_puts(st, u"1024OS UEFI Bootloader\r\n");
+    con_puts(st, u" _    ___   ____   _  _   \r\n");
+    con_puts(st, u"/ |  / _ \\ |___ \\ | || |  \r\n");
+    con_puts(st, u"| | | | | |  __) || || |_ \r\n");
+    con_puts(st, u"| | | |_| | / __/ |__   _|\r\n");
+    con_puts(st, u"|_|  \\___/ |_____|   |_|  \r\n\r\n");
+    con_puts(st, u"1024OS/x86_64 EFI bootstrap\r\n");
+    con_puts(st, u"Boot mode: UEFI\r\n");
+    uefi_boot_countdown(st, bs);
     serial_puts("[uefi] 1024OS UEFI bootloader starting\n");
 
     UINT8 *kernel_buf = NULL;
     UINTN kernel_size = 0;
     EFI_STATUS status = read_kernel_file(image_handle, bs, &kernel_buf, &kernel_size);
     if (EFI_ERROR(status)) {
-        con_puts(st, u"Error: no se pudo leer \\1024\r\n");
+        con_puts(st, u"Error: failed to read \\1024\r\n");
         serial_puts("[uefi] failed to read kernel file\n");
         for (;;) asm volatile ("hlt");
     }
+    con_puts(st, u"Loading /1024... ");
+    con_put_dec(st, kernel_size);
+    con_puts(st, u" bytes\r\n");
     serial_puts("[uefi] kernel loaded into temp buffer\n");
 
     UINT32 entry_addr = 0;
     UINT64 kmin = 0, kmax = 0;
     if (!parse_elf32_bounds(kernel_buf, kernel_size, &entry_addr, &kmin, &kmax)) {
-        con_puts(st, u"Error: kernel ELF32 invalido\r\n");
+        con_puts(st, u"Error: invalid ELF32 kernel\r\n");
         serial_puts("[uefi] invalid ELF32 kernel\n");
         for (;;) asm volatile ("hlt");
     }

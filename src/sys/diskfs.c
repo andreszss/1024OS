@@ -40,7 +40,7 @@ int diskfs_format(void) {
 int diskfs_ls(void) {
     DiskfsEntry entries[DISKFS_MAX_FILES];
     if (diskfs_load_dir(entries) != 0) {
-        print("diskfs: ATA no disponible.\n", 0x0C);
+        print("diskfs: ATA unavailable.\n", 0x0C);
         return -1;
     }
     if (entries[0].magic != DISKFS_MAGIC) {
@@ -55,7 +55,7 @@ int diskfs_ls(void) {
         print("\n", 0x07);
         count++;
     }
-    if (count == 0) print("(/mnt/disk vacio)\n", 0x07);
+    if (count == 0) print("(/mnt/disk empty)\n", 0x07);
     return 0;
 }
 

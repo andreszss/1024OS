@@ -34,7 +34,7 @@ define LINK_KERNEL
 	rm -f temp.elf
 endef
 ISO_DEPS = $(KERNEL_IMAGE)
-ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table
+ISO_BOOT_ARGS = -b boot.bin -c boot.cat -no-emul-boot -boot-load-size 4
 else
 ASM_FORMAT = elf32
 EFI_CC = $(CC)
@@ -45,7 +45,7 @@ define LINK_KERNEL
 endef
 EFI_DEPS = $(EFI_IMG)
 ISO_DEPS = $(KERNEL_IMAGE) $(EFI_IMG)
-ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table \
+ISO_BOOT_ARGS = -b boot.bin -c boot.cat -no-emul-boot -boot-load-size 4 \
 	-eltorito-alt-boot -e efi.img -no-emul-boot
 endif
 
@@ -106,7 +106,11 @@ endif
 $(EFI_IMG): $(EFI_BIN) $(KERNEL_IMAGE) src/uefi/make_fat.py
 	python3 src/uefi/make_fat.py $(EFI_BIN) $(KERNEL_IMAGE) $(EFI_IMG)
 
-$(ISO): $(ISO_DEPS)
+$(ISO_DIR)/boot.bin: src/bios/boot_bios.asm
+	mkdir -p $(ISO_DIR)
+	nasm -f bin $< -o $@
+
+$(ISO): $(ISO_DEPS) $(ISO_DIR)/boot.bin
 	rm -f $(ISO)
 	xorriso -as mkisofs -o $(ISO) $(ISO_BOOT_ARGS) $(ISO_DIR)
 

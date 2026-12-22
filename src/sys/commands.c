@@ -1040,11 +1040,11 @@ int parse_and_execute_single(char *cmd_buf) {
     }
     else if (strcmp(cmd_buf, "lsblk") == 0) {
         print("NAME   TYPE   FSTYPE   MOUNT/STATUS\n", 0x0B);
-        print("ata0   disk   raw      ", 0x0F);
-        print(ata_is_present() ? "present (PIO 512B)\n" : "not detected\n", ata_is_present() ? 0x0A : 0x0E);
+        print("ata0   disk   diskfs   ", 0x0F);
+        print(ata_is_present() ? "/mnt/disk (rw)\n" : "not detected\n", ata_is_present() ? 0x0A : 0x0E);
         print("cd0    rom    iso9660  ", 0x0F);
         print(iso9660_is_ready() ? "/ (ro)\n" : "no media\n", iso9660_is_ready() ? 0x0A : 0x0E);
-        print("ram0   ramfs  ramfs    / (rw)\n", 0x0A);
+        print("ram0   ramfs  ramfs    /root (rw)\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "vgaui") == 0) {

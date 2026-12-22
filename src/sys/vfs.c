@@ -215,22 +215,22 @@ int vfs_cd(const char *path) {
     const char *target = vfs_resolve_path(path, resolved_path,
                                           sizeof(resolved_path));
     if (!target) {
-        print("cd: ruta demasiado larga.\n", 0x0C);
+        print("cd: path too long.\n", 0x0C);
         return -1;
     }
 
     const char *subpath = "";
     if (vfs_is_cdrom_path(target, &subpath)) {
         if (!iso9660_is_ready()) {
-            print("cd: /media/cdrom no disponible (sin ISO9660).\n", 0x0C);
+            print("cd: /media/cdrom unavailable (no ISO9660).\n", 0x0C);
             return -1;
         }
         if (iso9660_change_directory(subpath) <= 0) {
-            print("cd: directorio no encontrado.\n", 0x0C);
+            print("cd: directory not found.\n", 0x0C);
             return -1;
         }
         if (!vfs_set_cwd(target)) {
-            print("cd: ruta demasiado larga.\n", 0x0C);
+            print("cd: path too long.\n", 0x0C);
             return -1;
         }
         return 0;
@@ -238,22 +238,22 @@ int vfs_cd(const char *path) {
 
     if (iso9660_is_ready() && iso9660_change_directory(target) > 0) {
         if (!vfs_set_cwd(target)) {
-            print("cd: ruta demasiado larga.\n", 0x0C);
+            print("cd: path too long.\n", 0x0C);
             return -1;
         }
         return 0;
     }
 
-    print("cd: directorio no encontrado.\n", 0x0C);
+    print("cd: directory not found.\n", 0x0C);
     return -1;
 
     if (vfs_is_disk_path(target, &subpath)) {
         if (*subpath) {
-            print("cd: directorio no encontrado.\n", 0x0C);
+            print("cd: directory not found.\n", 0x0C);
             return -1;
         }
         if (!ata_is_present()) {
-            print("cd: /mnt/disk no disponible (sin ATA).\n", 0x0C);
+            print("cd: /mnt/disk unavailable (no ATA).\n", 0x0C);
             return -1;
         }
         vfs_set_cwd("/mnt/disk");
@@ -262,17 +262,17 @@ int vfs_cd(const char *path) {
 
     if (vfs_is_ram_path(target, &subpath)) {
         if (*subpath && !ramfs_is_directory(subpath)) {
-            print("cd: directorio no encontrado.\n", 0x0C);
+            print("cd: directory not found.\n", 0x0C);
             return -1;
         }
         if (!vfs_set_cwd(target)) {
-            print("cd: ruta demasiado larga.\n", 0x0C);
+            print("cd: path too long.\n", 0x0C);
             return -1;
         }
         return 0;
     }
 
-    print("cd: directorio no encontrado.\n", 0x0C);
+    print("cd: directory not found.\n", 0x0C);
     return -1;
 }
 
@@ -290,7 +290,7 @@ int vfs_ls(const char *path) {
     const char *target = vfs_resolve_path(path, resolved_path,
                                           sizeof(resolved_path));
     if (!target) {
-        print("ls: ruta demasiado larga.\n", 0x0C);
+        print("ls: path too long.\n", 0x0C);
         return -1;
     }
     const char *sub = "";
@@ -299,14 +299,14 @@ int vfs_ls(const char *path) {
     }
     if (vfs_is_ram_path(target, &sub)) {
         if (ramfs_ls_directory(sub) == 0) return 0;
-        print("ls: directorio no encontrado.\n", 0x0C);
+        print("ls: directory not found.\n", 0x0C);
         return -1;
     }
     if (vfs_is_cdrom_path(target, &sub)) {
         target = sub;
     }
     if (!iso9660_is_ready()) {
-        print("ls: ISO9660 no disponible.\n", 0x0C);
+        print("ls: ISO9660 unavailable.\n", 0x0C);
         return -1;
     }
     return iso9660_list_directory(target, vfs_iso_print, 0);
@@ -316,20 +316,20 @@ int vfs_cat(const char *path) {
     char resolved_path[160];
     path = vfs_resolve_path(path, resolved_path, sizeof(resolved_path));
     if (!path) {
-        print("cat: ruta demasiado larga.\n", 0x0C);
+        print("cat: path too long.\n", 0x0C);
         return -1;
     }
     const char *sub = "";
     if (vfs_is_disk_path(path, &sub)) {
         if (!*sub || diskfs_read(sub) != 0) {
-            print("cat: archivo no encontrado en /mnt/disk.\n", 0x0C);
+            print("cat: file not found in /mnt/disk.\n", 0x0C);
             return -1;
         }
         return 0;
     }
     if (vfs_is_ram_path(path, &sub)) {
         if (!*sub || ramfs_read(sub) != 0) {
-            print("cat: archivo no encontrado.\n", 0x0C);
+            print("cat: file not found.\n", 0x0C);
             return -1;
         }
         return 0;
@@ -339,7 +339,7 @@ int vfs_cat(const char *path) {
     }
     Iso9660Entry entry;
     if (!iso9660_is_ready() || iso9660_find_file(path, &entry) <= 0 || (entry.flags & 0x02)) {
-        print("cat: archivo no encontrado.\n", 0x0C);
+        print("cat: file not found.\n", 0x0C);
         return -1;
     }
     unsigned char buf[512];
