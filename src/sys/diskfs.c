@@ -55,7 +55,7 @@ int diskfs_ls(void) {
         print("\n", 0x07);
         count++;
     }
-    if (count == 0) print("(/disk vacio)\n", 0x07);
+    if (count == 0) print("(/mnt/disk vacio)\n", 0x07);
     return 0;
 }
 

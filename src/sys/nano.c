@@ -166,7 +166,7 @@ static void nano_move_vertical(int direction) {
 
 int nano_run(const char *filename) {
     if (!filename || !*filename) {
-        print("Uso: nano <archivo-en-/ram>\n", 0x0E);
+        print("Uso: nano <archivo>\n", 0x0E);
         return 1;
     }
     for (unsigned int i = 0; filename[i]; i++) {
@@ -177,7 +177,7 @@ int nano_run(const char *filename) {
     }
     if (vfs_resolve_ramfs_path(filename, nano_path, sizeof(nano_path)) != 0 ||
         !*nano_path) {
-        print("nano: solo se pueden editar archivos de /ram.\n", 0x0C);
+        print("nano: solo se pueden editar archivos en ramfs.\n", 0x0C);
         return 1;
     }
 

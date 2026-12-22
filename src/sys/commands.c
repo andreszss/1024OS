@@ -249,11 +249,11 @@ static int command_ramfs_tree(const char *path) {
         return 1;
     }
     if (!ramfs_is_directory(root)) {
-        print("tree: directorio no encontrado en /ram.\n", 0x0C);
+        print("tree: directorio no encontrado.\n", 0x0C);
         return 1;
     }
 
-    print("/ram", 0x0B);
+    print("/", 0x0B);
     if (*root) {
         print("/", 0x07);
         print(root, 0x0B);
@@ -653,7 +653,7 @@ int parse_and_execute_single(char *cmd_buf) {
         if (pager_print_line("Sistema y shell:\n", 0x0A, &lines)) return 0;
         if (pager_print_line("  clear / Ctrl+L    limpia la pantalla.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  history           muestra el historial de comandos.\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  nano <archivo>    edita archivos de /ram.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  nano <archivo>    edita archivos en ramfs.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  alias / unalias   crea, lista o elimina alias de shell.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  ps / spawn / kill gestiona tareas del kernel.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  lsblk             lista dispositivos de bloques.\n", 0x0F, &lines)) return 0;
@@ -664,11 +664,11 @@ int parse_and_execute_single(char *cmd_buf) {
         if (pager_print_line("Utilidades y reloj:\n", 0x0A, &lines)) return 0;
         if (pager_print_line("  echo / calc / date / settime / beep\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  reboot / poweroff\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("Archivos (ISO9660 y /ram):\n", 0x0B, &lines)) return 0;
+        if (pager_print_line("Archivos (FHS, /media/cdrom y /mnt/disk):\n", 0x0B, &lines)) return 0;
         if (pager_print_line("  ls [ruta] / cd / pwd / cat <archivo>\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  less / head / wc / hexdump <archivo>\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  touch / mkdir / write / rm / rmdir (en /ram)\n", 0x0F, &lines)) return 0;
-        if (pager_print_line("  tree [ruta]       muestra el arbol de /ram.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  touch / mkdir / write / rm / rmdir (en ramfs)\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  tree [ruta]       muestra el arbol de directorios.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("Pipes y redireccion: cmd | less|head|wc , cmd > archivo\n", 0x07, &lines)) return 0;
         if (pager_print_line("Atajos: Tab (autocompletar), Flechas, Home/End, Del.\n", 0x07, &lines)) return 0;
         return 0;
@@ -1035,7 +1035,7 @@ int parse_and_execute_single(char *cmd_buf) {
             print("mkfs.disk: error formateando ATA.\n", 0x0C);
             return 1;
         }
-        print("Disco /disk formateado.\n", 0x0A);
+        print("Disco /mnt/disk formateado.\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "lsblk") == 0) {
@@ -1044,7 +1044,7 @@ int parse_and_execute_single(char *cmd_buf) {
         print(ata_is_present() ? "present (PIO 512B)\n" : "not detected\n", ata_is_present() ? 0x0A : 0x0E);
         print("cd0    rom    iso9660  ", 0x0F);
         print(iso9660_is_ready() ? "/ (ro)\n" : "no media\n", iso9660_is_ready() ? 0x0A : 0x0E);
-        print("ram0   ramfs  ramfs    /ram (rw)\n", 0x0A);
+        print("ram0   ramfs  ramfs    / (rw)\n", 0x0A);
         return 0;
     }
     else if (strcmp(cmd_buf, "vgaui") == 0) {
@@ -1151,8 +1151,8 @@ int parse_and_execute_single(char *cmd_buf) {
     else if (strncmp(cmd_buf, "cat ", 4) == 0) {
         const char *path = &cmd_buf[4];
         const char *cwd = vfs_get_cwd();
-        if (vfs_is_ram_path(path, 0) || strncmp(path, "/disk/", 6) == 0 ||
-            vfs_is_ram_path(cwd, 0) || strcmp(cwd, "/disk") == 0) {
+        if (vfs_is_ram_path(path, 0) || strncmp(path, "/mnt/disk/", 10) == 0 ||
+            vfs_is_ram_path(cwd, 0) || strcmp(cwd, "/mnt/disk") == 0) {
             return vfs_cat(path) == 0 ? 0 : 1;
         }
         Iso9660Entry entry;

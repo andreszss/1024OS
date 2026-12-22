@@ -13,6 +13,7 @@
 #include <sys/mouse.h>
 #include <sys/paging.h>
 #include <sys/ramfs.h>
+#include <sys/vfs.h>
 #include <sys/serial.h>
 #include <sys/task.h>
 #include <sys/line_editor.h>
@@ -74,6 +75,7 @@ void kernel_main(unsigned int multiboot_magic, unsigned int multiboot_info) {
     memory_init(multiboot_magic, multiboot_info);
     paging_init();
     ramfs_init();
+    vfs_init();
     task_init();
     init_env_variables();
     serial_initialize();

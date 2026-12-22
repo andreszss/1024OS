@@ -48,7 +48,7 @@ static int previous_mouse_y;
 static unsigned char previous_buttons;
 static char notepad_text[DESKTOP_NOTE_CAPACITY];
 static unsigned int notepad_length;
-static char notepad_status[32] = "F2 saves to /ram/notes.txt";
+static char notepad_status[32] = "F2 saves to /tmp/notes.txt";
 static char shell_input[DESKTOP_SHELL_INPUT];
 static unsigned int shell_input_length;
 static char shell_output[DESKTOP_SHELL_CAPACITY];
