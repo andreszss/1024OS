@@ -22,6 +22,7 @@
 #include <sys/vga.h>
 #include <sys/desktop.h>
 #include <sys/nano.h>
+#include <sys/tetris.h>
 #include <sys/fb.h>
 #include <sys/sysrecurses.h>
 
@@ -638,6 +639,15 @@ int parse_and_execute_single(char *cmd_buf) {
         print("  vgatest / vgademo / vgaui / desktop-test / diskinfo\n", 0x0F);
         print("  dmesg / log / faulttest\n", 0x0F);
         return 0;
+    }
+    if (strcmp(cmd_buf, "help games") == 0) {
+        print("Juegos:\n", 0x0E);
+        print("  tetris   juega Tetris en VGA Mode 13h.\n", 0x0F);
+        print("  Controles: flechas mover/rotar, espacio caer, P pausa, Q salir.\n", 0x07);
+        return 0;
+    }
+    if (strcmp(cmd_buf, "tetris") == 0) {
+        return tetris_run();
     }
     if (strcmp(cmd_buf, "help") == 0) {
         int lines = 0;

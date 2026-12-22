@@ -25,20 +25,30 @@ EFI_OBJS = src/uefi/bootx64.o src/uefi/trampoline.o
 
 ifeq ($(OS),Windows_NT)
 ASM_FORMAT = win32
+CC = i686-w64-mingw32-gcc
 CFLAGS += -mno-stack-arg-probe
+EFI_CC = /mingw64/bin/x86_64-w64-mingw32-gcc
+EFI_LD = /mingw64/bin/x86_64-w64-mingw32-ld
+EFI_ASM_FORMAT = win64
 define LINK_KERNEL
 	ld -m i386pe --image-base 0x100000 -T src/linker.ld $(OBJS) -o temp.elf
 	objcopy --change-section-vma .text=0x100000 --change-section-lma .text=0x100000 \
 		-O elf32-i386 temp.elf $(KERNEL_IMAGE)
 	rm -f temp.elf
 endef
-ISO_DEPS = $(KERNEL_IMAGE)
-ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table
+EFI_DEPS = $(EFI_IMG)
+ISO_DEPS = $(KERNEL_IMAGE) $(EFI_DEPS)
+ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table \
+	-eltorito-alt-boot -e efi.img -no-emul-boot
 else
 ASM_FORMAT = elf32
+EFI_CC = $(CC)
+EFI_LD = ld
+EFI_ASM_FORMAT = elf64
 define LINK_KERNEL
 	ld -m elf_i386 --no-warn-rwx-segments -T src/linker.ld $(OBJS) -o $(KERNEL_IMAGE)
 endef
+EFI_DEPS = $(EFI_IMG)
 ISO_DEPS = $(KERNEL_IMAGE) $(EFI_IMG)
 ISO_BOOT_ARGS = -b isolinux.bin -c boot.cat -no-emul-boot -boot-load-size 4 -boot-info-table \
 	-eltorito-alt-boot -e efi.img -no-emul-boot
@@ -46,7 +56,7 @@ endif
 
 all: $(ISO)
 ifeq ($(OS),Windows_NT)
-	@echo "-> iso BIOS generada correctamente"
+	@echo "-> iso generada correctamente (BIOS + UEFI)"
 else
 	@echo "-> iso generada correctamente (BIOS + UEFI)"
 endif
@@ -57,7 +67,6 @@ run: $(ISO)
 debug: $(ISO)
 	$(QEMU) -m $(QEMU_MEMORY) -cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
 
-ifneq ($(OS),Windows_NT)
 run-uefi: $(ISO)
 	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
@@ -67,7 +76,6 @@ debug-uefi: $(ISO)
 	@test -n "$(OVMF_CODE)" || (echo "Error: no se encontro OVMF_CODE. Define OVMF_CODE=/ruta/a/OVMF_CODE.fd"; exit 1)
 	$(QEMU) -m $(QEMU_UEFI_MEMORY) -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 		-cdrom $(ISO) -boot d -serial $(QEMU_SERIAL) -monitor none -S -s
-endif
 
 src/boot.o: src/boot.asm
 	nasm -DWIN32=$(if $(filter win32,$(ASM_FORMAT)),1,0) -f $(ASM_FORMAT) src/boot.asm -o src/boot.o
@@ -83,22 +91,35 @@ $(KERNEL_IMAGE): $(OBJS) src/linker.ld
 	$(call LINK_KERNEL)
 	rm -f src/*.o src/sys/*.o
 
-ifneq ($(OS),Windows_NT)
+ifeq ($(OS),Windows_NT)
 src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h
-	$(CC) $(EFI_CFLAGS) -c src/uefi/bootx64.c -o src/uefi/bootx64.o
+	$(EFI_CC) -m64 -ffreestanding -fno-builtin -fshort-wchar -mno-red-zone \
+		-mno-mmx -mno-sse -mno-sse2 -fno-stack-protector \
+		-fno-asynchronous-unwind-tables -O2 -Wall -Wextra -c $< -o $@
 
 src/uefi/trampoline.o: src/uefi/trampoline.asm
-	nasm -f elf64 src/uefi/trampoline.asm -o src/uefi/trampoline.o
+	nasm -f $(EFI_ASM_FORMAT) $< -o $@
+
+$(EFI_BIN): $(EFI_OBJS)
+	$(EFI_LD) -mi386pep --subsystem 10 --entry efi_main --image-base 0x100000 \
+		--enable-reloc-section --dynamicbase $(EFI_OBJS) -o $@
+else
+src/uefi/bootx64.o: src/uefi/bootx64.c src/uefi/efi.h
+	$(EFI_CC) $(EFI_CFLAGS) -c $< -o $@
+
+src/uefi/trampoline.o: src/uefi/trampoline.asm
+	nasm -f $(EFI_ASM_FORMAT) $< -o $@
 
 $(EFI_ELF): $(EFI_OBJS) src/uefi/efi.lds
-	ld -m elf_x86_64 --no-warn-rwx-segments -T src/uefi/efi.lds -shared -Bsymbolic --no-dynamic-linker $(EFI_OBJS) -o $(EFI_ELF)
+	$(EFI_LD) -m elf_x86_64 --no-warn-rwx-segments -T src/uefi/efi.lds -shared \
+		-Bsymbolic --no-dynamic-linker $(EFI_OBJS) -o $(EFI_ELF)
 
 $(EFI_BIN): $(EFI_ELF) src/uefi/make_efi.py
 	python3 src/uefi/make_efi.py $(EFI_ELF) $(EFI_BIN)
+endif
 
 $(EFI_IMG): $(EFI_BIN) $(KERNEL_IMAGE) src/uefi/make_fat.py
 	python3 src/uefi/make_fat.py $(EFI_BIN) $(KERNEL_IMAGE) $(EFI_IMG)
-endif
 
 $(ISO): $(ISO_DEPS)
 	rm -f $(ISO)
@@ -112,7 +133,4 @@ test: tests/test_host.c src/sys/ramfs.c
 	./test_host
 	rm -f test_host
 
-.PHONY: all run debug clean test
-ifneq ($(OS),Windows_NT)
-.PHONY: run-uefi debug-uefi
-endif
+.PHONY: all run debug run-uefi debug-uefi clean test

@@ -222,7 +222,7 @@ void line_editor_autocomplete(void) {
     static const char *const commands[] = {
         "beep", "cat", "cd", "clear", "date", "dmesg", "echo", "env", "nano",
         "halt", "heaptest", "help", "log", "ls", "mem", "memtest",
-        "pwd", "reboot", "setdate", "shutdown", "uname", "uptime"
+        "pwd", "reboot", "setdate", "shutdown", "tetris", "uname", "uptime"
     };
 
     int word_start = line_cursor;
