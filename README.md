@@ -94,6 +94,8 @@ The desktop renders into a small logical backbuffer and flushes only changed reg
 
 The desktop shell accepts `wallpaper /media/cdrom/IMAGE.PNG` to load a PNG from the boot CD, and `wallpaper off` to restore the built-in background. RAMFS paths such as `/root/IMAGE.PNG` are also accepted. Wallpaper decoding is dependency-free and bounded to 16 MiB PNG files and 1920x1080 images; it supports non-interlaced, 8-bit truecolor RGB and RGBA PNGs. Other PNG formats are rejected without replacing the current wallpaper.
 
+Run `diagnostics` in the shell for CPU, usable/free RAM, display/framebuffer format, ATA status, and ISO9660 status. The desktop File Manager browses `/root`, `/media/cdrom`, and `/mnt/disk`; select an entry and press Enter (or click it again) to open directories or preview small text files. PNG files can be selected as wallpaper. The current custom disk filesystem is list-only in the file manager. FAT16/FAT32, NTFS, and MP3/MP4/OGG/WAV playback are not implemented yet; they are outside this first diagnostics/file-manager phase.
+
 ---
 
 # Building

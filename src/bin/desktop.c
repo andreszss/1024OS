@@ -21,6 +21,10 @@
 #define DESKTOP_SHELL_HISTORY_SIZE 8
 #define DESKTOP_SHELL_COLUMNS 32
 #define DESKTOP_SHELL_ROWS 11
+#define DESKTOP_FM_ENTRY_COUNT 32
+#define DESKTOP_FM_NAME_SIZE 256
+#define DESKTOP_FM_VISIBLE_ROWS 9
+#define DESKTOP_FM_PREVIEW_SIZE 270
 
 enum {
     DESKTOP_PROGRAM_MANAGER,
@@ -73,10 +77,36 @@ typedef struct {
     unsigned int height;
 } WallpaperDecodeContext;
 
+typedef struct {
+    char name[DESKTOP_FM_NAME_SIZE];
+    int is_dir;
+} DesktopFileEntry;
+
+static char file_manager_path[160] = "/";
+static DesktopFileEntry file_manager_entries[DESKTOP_FM_ENTRY_COUNT];
+static unsigned int file_manager_entry_count;
+static int file_manager_entries_truncated;
+static unsigned int file_manager_selection;
+static unsigned int file_manager_scroll;
+static int file_manager_mouse_selection = -1;
+static char file_manager_history[8][160];
+static unsigned int file_manager_history_count;
+static int file_manager_preview_active;
+static char file_manager_preview[DESKTOP_FM_PREVIEW_SIZE + 1];
+static unsigned int file_manager_preview_size;
+static char file_manager_status[48] = "Enter: open  W: wallpaper";
+
 static const char *window_titles[DESKTOP_WINDOW_COUNT] = {
     "Program Manager", "File Manager", "Notepad", "Control Panel", "About 1024OS", "Shell"};
 
 static const char *taskbar_titles[DESKTOP_WINDOW_COUNT] = {"PRG", "FIL", "NOT", "SYS", "INF", "SH"};
+
+static int file_manager_load_directory(void);
+static void file_manager_open_selection(void);
+static void file_manager_parent(void);
+static void file_manager_back(void);
+static void file_manager_select(int delta);
+static int file_manager_set_wallpaper(void);
 
 static void format_display_info(char *output, unsigned int capacity) {
     unsigned int width = 0, height = 0;
@@ -158,6 +188,236 @@ static int desktop_set_wallpaper(const char *path) {
     return 0;
 }
 
+static void file_manager_add_entry(const char *name, int is_dir, void *context) {
+    (void)context;
+    if (file_manager_entry_count >= DESKTOP_FM_ENTRY_COUNT) {
+        file_manager_entries_truncated = 1;
+        return;
+    }
+    DesktopFileEntry *entry = &file_manager_entries[file_manager_entry_count++];
+    unsigned int i = 0;
+    while (name[i] && i + 1 < sizeof(entry->name)) {
+        entry->name[i] = name[i];
+        i++;
+    }
+    entry->name[i] = '\0';
+    entry->is_dir = is_dir;
+}
+
+static unsigned int file_manager_string_length(const char *text) {
+    unsigned int length = 0;
+    while (text[length]) length++;
+    return length;
+}
+
+static unsigned int file_manager_append_number(char *output, unsigned int value) {
+    char digits[10];
+    unsigned int count = 0;
+    do {
+        digits[count++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value && count < sizeof(digits));
+    for (unsigned int i = 0; i < count; i++) output[i] = digits[count - i - 1];
+    return count;
+}
+
+static int file_manager_load_directory(void) {
+    file_manager_entry_count = 0;
+    file_manager_entries_truncated = 0;
+    file_manager_selection = 0;
+    file_manager_scroll = 0;
+    file_manager_mouse_selection = -1;
+    file_manager_preview_active = 0;
+    if (strcmp(file_manager_path, "/") == 0) {
+        file_manager_add_entry("root", 1, 0);
+        file_manager_add_entry("media/cdrom", 1, 0);
+        file_manager_add_entry("mnt/disk", 1, 0);
+        strcpy(file_manager_status, "Enter: open  W: wallpaper");
+        return 0;
+    }
+    if (vfs_visit_directory(file_manager_path, file_manager_add_entry, 0) != 0) {
+        strcpy(file_manager_status, "Device or directory unavailable");
+        return -1;
+    }
+    if (file_manager_entry_count) {
+        strcpy(file_manager_status, file_manager_entries_truncated ? "First 32 entries shown"
+                                                                  : "Enter: open  W: wallpaper");
+    } else {
+        strcpy(file_manager_status, "Empty directory");
+    }
+    return 0;
+}
+
+static int file_manager_selected_path(char *path, unsigned int capacity) {
+    if (file_manager_selection >= file_manager_entry_count || !capacity) return -1;
+    unsigned int length = 0;
+    while (file_manager_path[length] && length + 1 < capacity) {
+        path[length] = file_manager_path[length];
+        length++;
+    }
+    if (file_manager_path[length]) return -1;
+    if (length > 1 && path[length - 1] == '/') {
+        length--;
+    } else if (!(length == 1 && path[0] == '/')) {
+        if (length + 1 >= capacity) return -1;
+        path[length++] = '/';
+    }
+    const char *name = file_manager_entries[file_manager_selection].name;
+    for (unsigned int i = 0; name[i]; i++) {
+        if (length + 1 >= capacity) return -1;
+        path[length++] = name[i];
+    }
+    path[length] = '\0';
+    return 0;
+}
+
+static int file_manager_is_png(const char *name) {
+    unsigned int length = 0;
+    while (name[length]) length++;
+    if (length < 4) return 0;
+    const char *extension = name + length - 4;
+    return extension[0] == '.' &&
+           (extension[1] == 'p' || extension[1] == 'P') &&
+           (extension[2] == 'n' || extension[2] == 'N') &&
+           (extension[3] == 'g' || extension[3] == 'G');
+}
+
+static int file_manager_set_wallpaper(void) {
+    if (file_manager_selection >= file_manager_entry_count ||
+        file_manager_entries[file_manager_selection].is_dir ||
+        !file_manager_is_png(file_manager_entries[file_manager_selection].name)) {
+        strcpy(file_manager_status, "Select a PNG image first");
+        return -1;
+    }
+    char path[160];
+    if (file_manager_selected_path(path, sizeof(path)) != 0 ||
+        desktop_set_wallpaper(path) != 0) {
+        strcpy(file_manager_status, "PNG load failed; unchanged");
+        return -1;
+    }
+    strcpy(file_manager_status, "Wallpaper updated");
+    return 0;
+}
+
+static void file_manager_open_selection(void) {
+    if (file_manager_selection >= file_manager_entry_count) return;
+    DesktopFileEntry *entry = &file_manager_entries[file_manager_selection];
+    char path[160];
+    if (file_manager_selected_path(path, sizeof(path)) != 0) {
+        strcpy(file_manager_status, "Path is too long");
+        return;
+    }
+    if (entry->is_dir) {
+        char old_path[sizeof(file_manager_path)];
+        strcpy(old_path, file_manager_path);
+        if (file_manager_string_length(path) >= sizeof(file_manager_path)) {
+            strcpy(file_manager_status, "Path is too long");
+            return;
+        }
+        strcpy(file_manager_path, path);
+        if (file_manager_load_directory() == 0) {
+            if (file_manager_history_count == sizeof(file_manager_history) /
+                                                 sizeof(file_manager_history[0])) {
+                for (unsigned int i = 1; i < file_manager_history_count; i++) {
+                    strcpy(file_manager_history[i - 1], file_manager_history[i]);
+                }
+                file_manager_history_count--;
+            }
+            strcpy(file_manager_history[file_manager_history_count++], old_path);
+        } else {
+            strcpy(file_manager_path, old_path);
+            file_manager_load_directory();
+        }
+        return;
+    }
+
+    file_manager_preview[0] = '\0';
+    file_manager_preview_size = 0;
+    file_manager_preview_active = 1;
+    if (file_manager_is_png(entry->name)) {
+        strcpy(file_manager_preview, "PNG image. Press W to set as wallpaper.");
+        file_manager_preview_size = file_manager_string_length(file_manager_preview);
+        strcpy(file_manager_status, "W: set wallpaper  Backspace: list");
+        return;
+    }
+
+    unsigned int size;
+    if (vfs_get_file_size(path, &size) != 0 || !size) {
+        strcpy(file_manager_preview, "Preview unavailable (unsupported device or empty file).");
+        file_manager_preview_size = file_manager_string_length(file_manager_preview);
+        strcpy(file_manager_status, "Backspace: return to list");
+        return;
+    }
+    unsigned int amount = size < DESKTOP_FM_PREVIEW_SIZE ? size : DESKTOP_FM_PREVIEW_SIZE;
+    if (vfs_read_file_at(path, 0, (unsigned char *)file_manager_preview, amount) != 0) {
+        strcpy(file_manager_preview, "Preview unavailable for this file.");
+        file_manager_preview_size = file_manager_string_length(file_manager_preview);
+        strcpy(file_manager_status, "Backspace: return to list");
+        return;
+    }
+    file_manager_preview[amount] = '\0';
+    file_manager_preview_size = amount;
+    strcpy(file_manager_status, size > amount ? "First 270 bytes  Backspace: list"
+                                              : "Backspace: return to list");
+}
+
+static void file_manager_parent(void) {
+    if (strcmp(file_manager_path, "/") == 0) return;
+    char old_path[sizeof(file_manager_path)];
+    strcpy(old_path, file_manager_path);
+    unsigned int length = 0;
+    while (file_manager_path[length]) length++;
+    while (length && file_manager_path[length - 1] != '/') length--;
+    if (length <= 1) {
+        strcpy(file_manager_path, "/");
+    } else {
+        file_manager_path[length - 1] = '\0';
+    }
+    if (file_manager_load_directory() != 0) {
+        strcpy(file_manager_path, old_path);
+        file_manager_load_directory();
+        return;
+    }
+    if (file_manager_history_count == sizeof(file_manager_history) /
+                                         sizeof(file_manager_history[0])) {
+        for (unsigned int i = 1; i < file_manager_history_count; i++) {
+            strcpy(file_manager_history[i - 1], file_manager_history[i]);
+        }
+        file_manager_history_count--;
+    }
+    strcpy(file_manager_history[file_manager_history_count++], old_path);
+}
+
+static void file_manager_back(void) {
+    if (file_manager_preview_active) {
+        file_manager_preview_active = 0;
+        file_manager_mouse_selection = -1;
+        strcpy(file_manager_status, "Enter: open  W: wallpaper");
+        return;
+    }
+    if (!file_manager_history_count) {
+        file_manager_parent();
+        return;
+    }
+    char target[sizeof(file_manager_path)];
+    strcpy(target, file_manager_history[--file_manager_history_count]);
+    strcpy(file_manager_path, target);
+    file_manager_load_directory();
+}
+
+static void file_manager_select(int delta) {
+    if (!file_manager_entry_count) return;
+    int selected = (int)file_manager_selection + delta;
+    if (selected < 0) selected = 0;
+    if (selected >= (int)file_manager_entry_count) selected = (int)file_manager_entry_count - 1;
+    file_manager_selection = (unsigned int)selected;
+    if (file_manager_selection < file_manager_scroll) {
+        file_manager_scroll = file_manager_selection;
+    } else if (file_manager_selection >= file_manager_scroll + DESKTOP_FM_VISIBLE_ROWS) {
+        file_manager_scroll = file_manager_selection - DESKTOP_FM_VISIBLE_ROWS + 1;
+    }
+}
+
 static void desktop_fill_rect(int x, int y, int width, int height, unsigned char color) {
     if (!fb_is_active()) {
         vga_fill_rect(x, y, width, height, color);
@@ -235,13 +495,21 @@ static void window_raise(int type) {
 static void window_open(int type) {
     DesktopWindow *window = &windows[type];
     if (!window->open) {
-        window->x = type == DESKTOP_SHELL ? 18 : type == DESKTOP_PROGRAM_MANAGER ? 54 : 34;
-        window->y = type == DESKTOP_SHELL             ? 8
-                    : type == DESKTOP_PROGRAM_MANAGER ? 10
-                                                      : 12 + type * 4;
-        window->width = type == DESKTOP_SHELL ? 284 : type == DESKTOP_PROGRAM_MANAGER ? 258 : 252;
-        window->height = type == DESKTOP_SHELL ? 164 : 142;
+        window->x = type == DESKTOP_SHELL || type == DESKTOP_FILE_MANAGER
+                        ? 18
+                        : type == DESKTOP_PROGRAM_MANAGER ? 54 : 34;
+        window->y = type == DESKTOP_SHELL || type == DESKTOP_FILE_MANAGER
+                        ? 8
+                        : type == DESKTOP_PROGRAM_MANAGER ? 10 : 12 + type * 4;
+        window->width = type == DESKTOP_SHELL || type == DESKTOP_FILE_MANAGER
+                            ? 284
+                            : type == DESKTOP_PROGRAM_MANAGER ? 258 : 252;
+        window->height = type == DESKTOP_SHELL || type == DESKTOP_FILE_MANAGER ? 164 : 142;
         window->open = 1;
+        if (type == DESKTOP_FILE_MANAGER) {
+            file_manager_preview_active = 0;
+            file_manager_load_directory();
+        }
         if (type == DESKTOP_NOTEPAD && !notepad_length) {
             unsigned int loaded_size;
             if (ramfs_read_file("notes.txt", notepad_text, sizeof(notepad_text), &loaded_size) ==
@@ -343,6 +611,97 @@ static void shell_draw_output(const DesktopWindow *window) {
     vga_fill_rect(window->x + window->width - 12, thumb_y, 5, thumb_height, 15);
 }
 
+static void file_manager_draw(const DesktopWindow *window) {
+    int x = window->x;
+    int y = window->y;
+    char shown_path[35];
+    unsigned int path_length = file_manager_string_length(file_manager_path);
+    const char *path_start = path_length > 33 ? file_manager_path + path_length - 33
+                                              : file_manager_path;
+    unsigned int shown_length = file_manager_string_length(path_start);
+    for (unsigned int i = 0; i < shown_length; i++) shown_path[i] = path_start[i];
+    shown_path[shown_length] = '\0';
+
+    vga_draw_string_small(x + 9, y + 23, shown_path, 0);
+    if (file_manager_preview_active) {
+        draw_button(x + 8, y + 31, 40, 14, "Back");
+        if (file_manager_selection < file_manager_entry_count &&
+            file_manager_is_png(file_manager_entries[file_manager_selection].name)) {
+            draw_button(x + 53, y + 31, 56, 14, "Set PNG");
+        }
+        vga_fill_rect(x + 8, y + 49, window->width - 16, 1, 8);
+        char line[31];
+        unsigned int offset = 0;
+        unsigned int row = 0;
+        unsigned int column = 0;
+        while (offset < file_manager_preview_size && row < 9) {
+            unsigned char character = (unsigned char)file_manager_preview[offset++];
+            if (character == '\n' || column == 30) {
+                line[column] = '\0';
+                vga_draw_string_small(x + 10, y + 54 + (int)row * 10, line, 0);
+                row++;
+                column = 0;
+                if (character == '\n') continue;
+            }
+            if (character == '\r') continue;
+            line[column++] = character >= 32 && character <= 126 ? (char)character : '.';
+        }
+        if (column && row < 9) {
+            line[column] = '\0';
+            vga_draw_string_small(x + 10, y + 54 + (int)row * 10, line, 0);
+        }
+        vga_draw_string_small(x + 9, y + 147, file_manager_status, 8);
+        return;
+    }
+
+    draw_button(x + 8, y + 31, 40, 14, "Back");
+    draw_button(x + 53, y + 31, 48, 14, "Parent");
+    vga_draw_string_small(x + 10, y + 50, "Name", 1);
+    vga_draw_string_small(x + 199, y + 50, "Kind", 1);
+    vga_fill_rect(x + 8, y + 59, window->width - 16, 1, 8);
+    for (unsigned int row = 0; row < DESKTOP_FM_VISIBLE_ROWS; row++) {
+        unsigned int index = file_manager_scroll + row;
+        if (index >= file_manager_entry_count) break;
+        int row_y = y + 61 + (int)row * 9;
+        DesktopFileEntry *entry = &file_manager_entries[index];
+        unsigned char color = index == file_manager_selection ? 1 : 7;
+        unsigned char text_color = index == file_manager_selection ? 15 : 0;
+        vga_fill_rect(x + 8, row_y, window->width - 16, 9, color);
+        char name[23];
+        unsigned int i = 0;
+        while (entry->name[i] && i + 1 < sizeof(name)) {
+            name[i] = entry->name[i];
+            i++;
+        }
+        name[i] = '\0';
+        vga_draw_string_small(x + 10, row_y + 1, name, text_color);
+        const char *kind = entry->is_dir ? "DIR" : "FILE";
+        if (strcmp(file_manager_path, "/") == 0) {
+            if (strcmp(entry->name, "root") == 0) kind = "RAMFS";
+            else if (strcmp(entry->name, "media/cdrom") == 0) kind = "ISO9660";
+            else if (strcmp(entry->name, "mnt/disk") == 0) kind = "diskfs";
+        }
+        vga_draw_string_small(x + 199, row_y + 1, kind, text_color);
+    }
+    if (file_manager_entry_count > DESKTOP_FM_VISIBLE_ROWS) {
+        char scroll_info[24];
+        unsigned int first = file_manager_scroll + 1;
+        unsigned int last = file_manager_scroll + DESKTOP_FM_VISIBLE_ROWS;
+        if (last > file_manager_entry_count) last = file_manager_entry_count;
+        scroll_info[0] = '(';
+        unsigned int out = 1;
+        out += file_manager_append_number(scroll_info + out, first);
+        scroll_info[out++] = '-';
+        out += file_manager_append_number(scroll_info + out, last);
+        scroll_info[out++] = '/';
+        out += file_manager_append_number(scroll_info + out, file_manager_entry_count);
+        scroll_info[out++] = ')';
+        scroll_info[out] = '\0';
+        vga_draw_string_small(x + 222, y + 147, scroll_info, 8);
+    }
+    vga_draw_string_small(x + 9, y + 147, file_manager_status, 8);
+}
+
 static void draw_window_content(int type, const DesktopWindow *window) {
     int x = window->x;
     int y = window->y;
@@ -357,16 +716,7 @@ static void draw_window_content(int type, const DesktopWindow *window) {
         draw_button(x + 136, y + 82, 102, 32, "Control");
         vga_draw_string_small(x + 17, y + 121, "ESC/Q exit  TAB next  M min", 8);
     } else if (type == DESKTOP_FILE_MANAGER) {
-        vga_draw_string_small(x + 12, y + 24, "Name", 1);
-        vga_draw_string_small(x + 128, y + 24, "Type", 1);
-        vga_fill_rect(x + 10, y + 42, window->width - 20, 1, 8);
-        vga_draw_string_small(x + 14, y + 48, "RAM Disk", 0);
-        vga_draw_string_small(x + 132, y + 48, "RAMFS", 0);
-        vga_draw_string_small(x + 14, y + 68, "CD-ROM", 0);
-        vga_draw_string_small(x + 132, y + 68, "ISO9660", 0);
-        vga_draw_string_small(x + 14, y + 88, "ATA Disk", 0);
-        vga_draw_string_small(x + 132, y + 88, "Block", 0);
-        vga_draw_string_small(x + 12, y + 116, "Use shell for file operations", 8);
+        file_manager_draw(window);
     } else if (type == DESKTOP_NOTEPAD) {
         vga_fill_rect(x + 9, y + 22, window->width - 18, window->height - 31, 15);
         unsigned int line_count = 0;
@@ -623,7 +973,33 @@ static void desktop_click(int x, int y, int *running) {
             return;
         }
         dragging_window = -1;
-        if (type == DESKTOP_PROGRAM_MANAGER) {
+        if (type == DESKTOP_FILE_MANAGER) {
+            int relative_x = x - window->x;
+            int relative_y = y - window->y;
+            if (file_manager_preview_active) {
+                if (point_in_rect(relative_x, relative_y, 8, 31, 40, 14)) {
+                    file_manager_back();
+                } else if (point_in_rect(relative_x, relative_y, 53, 31, 56, 14)) {
+                    file_manager_set_wallpaper();
+                }
+            } else if (point_in_rect(relative_x, relative_y, 8, 31, 40, 14)) {
+                file_manager_back();
+            } else if (point_in_rect(relative_x, relative_y, 53, 31, 48, 14)) {
+                file_manager_parent();
+            } else if (relative_y >= 61 &&
+                       relative_y < 61 + DESKTOP_FM_VISIBLE_ROWS * 9) {
+                unsigned int row = (unsigned int)(relative_y - 61) / 9;
+                unsigned int index = file_manager_scroll + row;
+                if (index < file_manager_entry_count) {
+                    if (file_manager_mouse_selection == (int)index) {
+                        file_manager_open_selection();
+                    } else {
+                        file_manager_selection = index;
+                        file_manager_mouse_selection = (int)index;
+                    }
+                }
+            }
+        } else if (type == DESKTOP_PROGRAM_MANAGER) {
             int relative_x = x - window->x;
             int relative_y = y - window->y;
             if (point_in_rect(relative_x, relative_y, 17, 43, 102, 32)) {
@@ -794,6 +1170,13 @@ static int desktop_handle_key(unsigned char scancode, int extended, int *running
         if (active_window == DESKTOP_SHELL) {
             desktop_execute_shell_line();
             redraw = 1;
+        } else if (active_window == DESKTOP_FILE_MANAGER) {
+            if (file_manager_preview_active) {
+                file_manager_back();
+            } else {
+                file_manager_open_selection();
+            }
+            redraw = 1;
         } else if (active_window == DESKTOP_NOTEPAD) {
             if (notepad_length + 1 < sizeof(notepad_text)) {
                 notepad_text[notepad_length++] = '\n';
@@ -812,6 +1195,40 @@ static int desktop_handle_key(unsigned char scancode, int extended, int *running
             redraw = 1;
         } else {
             desktop_click(pointer_x, pointer_y, running);
+            redraw = 1;
+        }
+    } else if (!extended && active_window == DESKTOP_FILE_MANAGER && scancode == 0x0E) {
+        if (file_manager_preview_active) {
+            file_manager_back();
+        } else {
+            file_manager_parent();
+        }
+        redraw = 1;
+    } else if (active_window == DESKTOP_FILE_MANAGER && scancode == 0x48) {
+        if (file_manager_preview_active) file_manager_back();
+        else file_manager_select(-1);
+        redraw = 1;
+    } else if (active_window == DESKTOP_FILE_MANAGER && scancode == 0x50) {
+        if (file_manager_preview_active) file_manager_back();
+        else file_manager_select(1);
+        redraw = 1;
+    } else if (active_window == DESKTOP_FILE_MANAGER && scancode == 0x49) {
+        if (!file_manager_preview_active) file_manager_select(-(int)DESKTOP_FM_VISIBLE_ROWS);
+        redraw = 1;
+    } else if (active_window == DESKTOP_FILE_MANAGER && scancode == 0x51) {
+        if (!file_manager_preview_active) file_manager_select(DESKTOP_FM_VISIBLE_ROWS);
+        redraw = 1;
+    } else if (active_window == DESKTOP_FILE_MANAGER && scancode == 0x4B) {
+        file_manager_back();
+        redraw = 1;
+    } else if (active_window == DESKTOP_FILE_MANAGER && scancode == 0x4D) {
+        if (file_manager_preview_active) file_manager_back();
+        else file_manager_open_selection();
+        redraw = 1;
+    } else if (!extended && active_window == DESKTOP_FILE_MANAGER) {
+        char character = get_ascii(scancode, shift_pressed);
+        if (character == 'w' || character == 'W') {
+            file_manager_set_wallpaper();
             redraw = 1;
         }
     } else if (!extended && active_window == DESKTOP_NOTEPAD && scancode == 0x3C) {

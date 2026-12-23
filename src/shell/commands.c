@@ -478,6 +478,86 @@ int cmd_uname(const char *args) {
     return 0;
 }
 
+static int command_diagnostics(void) {
+    char cpu_name[50];
+    char cpu_vendor[13];
+    char number[12];
+
+    get_cpu_name(cpu_name);
+    get_cpu_vendor(cpu_vendor);
+    print("CPU vendor: ", 0x0F);
+    print(cpu_vendor, 0x0F);
+    print("\nCPU name:   ", 0x0F);
+    print(cpu_name, 0x0F);
+    print("\n", 0x0F);
+
+    if (has_usable_memory_info()) {
+        itoa((int)get_usable_ram_mb(), number);
+        print("RAM usable (boot memory map): ", 0x0F);
+        print(number, 0x0F);
+        print(" MiB\nRAM free (physical allocator): ", 0x0F);
+        itoa((int)(get_free_frame_count() / 256u), number);
+        print(number, 0x0F);
+        print(" MiB\n", 0x0F);
+    } else {
+        print("RAM: unknown (no usable Multiboot memory map)\n", 0x0E);
+    }
+
+    FramebufferInfo framebuffer;
+    if (fb_get_config(&framebuffer)) {
+        print("Display: ", 0x0F);
+        itoa((int)framebuffer.width, number);
+        print(number, 0x0F);
+        print("x", 0x0F);
+        itoa((int)framebuffer.height, number);
+        print(number, 0x0F);
+        print(", ", 0x0F);
+        itoa((int)framebuffer.bpp, number);
+        print(number, 0x0F);
+        print("-bpp framebuffer, ", 0x0F);
+        if (framebuffer.red_size && framebuffer.green_size && framebuffer.blue_size) {
+            print("RGB R", 0x0F);
+            itoa((int)framebuffer.red_size, number);
+            print(number, 0x0F);
+            print("@", 0x0F);
+            itoa((int)framebuffer.red_pos, number);
+            print(number, 0x0F);
+            print(" G", 0x0F);
+            itoa((int)framebuffer.green_size, number);
+            print(number, 0x0F);
+            print("@", 0x0F);
+            itoa((int)framebuffer.green_pos, number);
+            print(number, 0x0F);
+            print(" B", 0x0F);
+            itoa((int)framebuffer.blue_size, number);
+            print(number, 0x0F);
+            print("@", 0x0F);
+            itoa((int)framebuffer.blue_pos, number);
+            print(number, 0x0F);
+        } else {
+            print("pixel layout unavailable", 0x0E);
+        }
+        print("\n", 0x0F);
+    } else {
+        print("Display: no active framebuffer (VGA text console)\n", 0x0E);
+    }
+
+    print("ATA primary master: ", 0x0F);
+    if (ata_is_present()) {
+        print("present\n", 0x0A);
+    } else {
+        print("not detected\n", 0x0E);
+    }
+
+    print("ISO9660/CD-ROM: ", 0x0F);
+    if (iso9660_is_ready()) {
+        print("ready\n", 0x0A);
+    } else {
+        print("not ready\n", 0x0E);
+    }
+    return 0;
+}
+
 int parse_and_execute_single(char *cmd_buf) {
     trim(cmd_buf);
     if (cmd_buf[0] == '\0') return 0;
@@ -689,6 +769,9 @@ int parse_and_execute_single(char *cmd_buf) {
             return 0;
         if (pager_print_line("  ps / spawn / kill manages kernel tasks.\n", 0x0F, &lines)) return 0;
         if (pager_print_line("  lsblk             lists block devices.\n", 0x0F, &lines)) return 0;
+        if (pager_print_line("  diagnostics       reports detected hardware and devices.\n", 0x0F,
+                             &lines))
+            return 0;
         if (pager_print_line("  loadkeys <us|es>  changes keyboard layout.\n", 0x0F, &lines))
             return 0;
         if (pager_print_line("  fetch / uname / whoami / credits\n", 0x0F, &lines)) return 0;
@@ -986,6 +1069,8 @@ int parse_and_execute_single(char *cmd_buf) {
         print("Ring 3 task launched (see ps).\n", 0x0A);
         (void)ustack;
         return 0;
+    } else if (strcmp(cmd_buf, "diagnostics") == 0) {
+        return command_diagnostics();
     } else if (strcmp(cmd_buf, "diskinfo") == 0) {
         if (ata_is_present()) {
             print("ATA Primary Master: present (PIO ready)\n", 0x0A);
